@@ -9,7 +9,7 @@
 **☕ Like LionFlow?** It's free, has no ads and never will, and I build it in my spare time. If it makes your car a little nicer to live with, a small donation is a lovely way to say thanks and helps keep the updates coming. No pressure, and thank you either way!
 
 
-[![Support on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/thocubeat)
+[![Support me on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/thocubeat)
 
 
 
