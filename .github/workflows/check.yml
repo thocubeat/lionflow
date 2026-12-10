@@ -26,3 +26,8 @@ jobs:
       # The logic tests that need no phone (the car's status, the lock state after a command, mild hybrids).
       - name: Test the car logic
         run: gradle :app:testDebugUnitTest --tests 'no.lionflow.app.model.*' --stacktrace --no-daemon
+      # The debug build as a test APK to download from the run (installs next to the real app).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LionFlow-debug
+          path: Android/app/build/outputs/apk/debug/*.apk
