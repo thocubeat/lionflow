@@ -49,6 +49,9 @@ import no.lionflow.app.ui.fmtDistance
 import no.lionflow.app.ui.fmtTemp
 import no.lionflow.app.ui.theme.LocalLf
 import no.lionflow.app.ui.theme.Type
+import kotlinx.coroutines.launch
+import no.lionflow.app.ui.components.ToggleRow
+import no.lionflow.app.ui.components.Segmented
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -203,6 +206,7 @@ fun ClimateScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean) 
             }
         }
 
+        if (vm.remoteReady && st?.energyType != "Fuel") CampModeCard(st?.batteryPct)
         if (vm.remoteReady) PreheatSchedules(vm, ui) else RemoteSetupHint(vm)
 
         // Weather where you are
@@ -306,5 +310,39 @@ private fun TimeToTarget(ui: UiState, s: AppSettings) {
         Spacer(Modifier.height(10.dp))
         SecondaryButton("Set alarm for $clock", Modifier.fillMaxWidth()) { platform.setAlarm(h, m, "LionFlow: car at $target %") }
         Text("Worked out from the car's time to 100 %. Handy if the automatic stop doesn't work for you: stop charging yourself when the alarm rings.", style = Type.tiny, color = c.muted, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** Camp mode: LionFlow keeps starting pre-heating again so the cabin stays warm or cool for hours. */
+@Composable
+private fun CampModeCard(batteryPct: Double?) {
+    val c = LocalLf.current
+    val confirm = LocalConfirm.current
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as no.lionflow.app.LionFlowApp
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var on by remember { mutableStateOf(no.lionflow.app.work.CampMode.isOn(app)) }
+    var min by remember { mutableStateOf(no.lionflow.app.work.CampMode.minPct(app)) }
+    LfCard(padding = PaddingValues(vertical = 6.dp)) {
+        ToggleRow(
+            "Camp mode",
+            if (on) "On: pre-heating is started again until the battery reaches $min % or the car is driven"
+            else "Keeps the cabin warm or cool for hours while parked, for example to sleep or wait in the car",
+            on, showDivider = true,
+        ) { want ->
+            if (want) confirm("Start camp mode") {
+                no.lionflow.app.work.CampMode.start(app); on = true
+            } else scope.launch {
+                on = false
+                no.lionflow.app.work.CampMode.stop(app, "turned off", stopClimate = true)
+            }
+        }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Stop at battery level", style = Type.label, color = c.text)
+            Segmented(listOf(15, 20, 30, 40, 50).map { it.toString() to "$it %" }, min.toString()) {
+                min = it.toInt(); no.lionflow.app.work.CampMode.setMinPct(app, min)
+            }
+            Text("LionFlow checks the car every few minutes and starts pre-heating again when it stops. The phone needs internet, and Android must let LionFlow run in the background. There can be short pauses between rounds.", style = Type.tiny, color = c.muted)
+            if (batteryPct != null && batteryPct <= min) Text("The battery is already at or below this level.", style = Type.tiny, color = c.orangeInk)
+        }
     }
 }
