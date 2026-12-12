@@ -1270,13 +1270,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else -> "Couldn't load chargers"
                 }
                 remote.addLog("chargers failed: ${no.lionflow.app.api.Http.describe(e)}")
-                _ui.update { it.copy(chargerError = if (haveOld) "$short — showing saved chargers" else "$short — trying again by itself") }
+                _ui.update { it.copy(chargerError = if (haveOld) "$short — showing saved chargers" else "$short — try again in a minute") }
                 // The free servers are often busy for a minute or two: try again by itself, twice.
                 if (!haveOld && chargerRetries < 2) {
                     chargerRetries++
                     viewModelScope.launch { delay(if (chargerRetries == 1) 30_000L else 90_000L); if (_ui.value.chargers.isEmpty()) loadChargers(la, lo) }
-                } else if (!haveOld) {
-                    _ui.update { it.copy(chargerError = "$short — try again in a minute") }
                 }
             }
         }
