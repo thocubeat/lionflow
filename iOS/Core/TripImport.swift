@@ -24,7 +24,34 @@ enum TripImport {
             kept.append(u)
         }
         let t = String(kept)
-        return (t.hasPrefix("[") || t.hasPrefix("{")) ? try parseMyp(t) : try parseCsv(t)
+        return merged((t.hasPrefix("[") || t.hasPrefix("{")) ? try parseMyp(t) : try parseCsv(t))
+    }
+
+    /// The official app's exports can hold the same trip twice: once as logged by the car with its addresses, once
+    /// from the car's trip computer with the energy (a minute or two apart, same distance). Such a pair becomes one
+    /// trip: the first one listed, with the energy from the other.
+    private static func merged(_ rows: [Row]) -> [Row] {
+        var out: [Row] = []
+        for r in rows {
+            let j = r.json
+            let start = j.optLong("start")
+            let km = j.optDouble("km")
+            let kwh = j.optDouble("kwh")
+            let twin = out.firstIndex { o in
+                let a = o.json
+                return abs(a.optLong("start") - start) <= 4 * 60_000 &&
+                    abs(a.optDouble("km") - km) <= max(1.0, 0.15 * max(a.optDouble("km"), km)) &&
+                    ((a.optDouble("kwh") > 0) != (kwh > 0))
+            }
+            guard let t = twin else { out.append(r); continue }
+            let a = out[t].json
+            if a.optDouble("kwh") <= 0 {
+                let k = a.optDouble("km")
+                a.put("kwh", kwh)
+                a.put("avg", k > 0 ? kwh / k * 100 : 0.0)
+            }
+        }
+        return out
     }
 
     // MARK: .myp (JSON): [{ "vin": …, "trips": [ { "id", "startDateTime" (s), "endDateTime", "startMileage", "endMileage", … } ] }]
@@ -44,13 +71,23 @@ enum TripImport {
                     let d = o.optDouble("endMileage", Double.nan) - o.optDouble("startMileage", Double.nan)
                     if !d.isNaN && d >= 0 { distance = d }
                 }
+                // Newer exports: "start" and "end" are objects with the date, the mileage and the address.
+                if distance == nil {
+                    let d = (o.optJSONObject("end")?.optDouble("mileage", Double.nan) ?? Double.nan) -
+                        (o.optJSONObject("start")?.optDouble("mileage", Double.nan) ?? Double.nan)
+                    if !d.isNaN && d >= 0 { distance = d }
+                }
                 guard let km = distance else { continue }
                 var end = secOrMs(o, ["endDateTime", "endDate", "end"])
                 if end == nil, let dur = number(o, "duration") { end = start &+ JSONValue.javaLong(dur * 1000) }
+                if end == nil, let dur = number(o, "travelTime") { end = start &+ JSONValue.javaLong(dur * 1000) }
                 var kwh = 0.0
+                var found = false
                 for key in ["electricConsumption", "consumptionElectric", "energyConsumption"] {
-                    if let v = number(o, key) { kwh = v; break }
+                    if let v = number(o, key) { kwh = v; found = true; break }
                 }
+                // "otherEnergyConsumption": the electric energy in Wh (when the other energy is electricity).
+                if !found, let wh = number(o, "otherEnergyConsumption"), wh >= 0, o.optInt("otherEnergyType", 1) == 1 { kwh = wh / 1000 }
                 let id = o.opt("id").map { $0.javaString } ?? String(start)
                 out.append(Row(json: try store("myp-\(vin)-\(id)", start, end ?? start, km, kwh), tag: nil))
             }
@@ -78,7 +115,13 @@ enum TripImport {
     /** A time that may be in seconds or milliseconds, or written out as a date. */
     private static func secOrMs(_ o: JSONObject, _ keys: [String]) -> Int64? {
         for k in keys {
-            guard o.has(k), let v = o.opt(k) else { continue }
+            guard o.has(k), let raw = o.opt(k) else { continue }
+            // { "date": "2026-05-07T06:41:14.000Z", "mileage": …, … }
+            let v: JSONValue
+            if case .object(let inner) = raw {
+                guard let d = inner.opt("date") else { continue }
+                v = d
+            } else { v = raw }
             let n: Int64?
             switch v {
             case .int(let i): n = i
@@ -99,9 +142,17 @@ enum TripImport {
 
     private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /** "07/05/26" → "07/05/2026": a day written with a two-digit year. Anything else is left as it is. */
+    private static func fullYear(_ s: String) -> String {
+        let t = trim(s).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        guard t.range(of: #"^\d{1,2}[./-]\d{1,2}[./-]\d{2}$"#, options: .regularExpression) != nil else { return t }
+        let i = t.index(t.endIndex, offsetBy: -2)
+        return String(t[..<i]) + "20" + String(t[i...])
+    }
+
     /** A cell written as a date ("12.07.2026 08:15", "2026-07-12", "07/12/2026"), not just a number. */
     private static func looksLikeDate(_ s: String) -> Bool {
-        s.range(of: #"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}"#, options: .regularExpression) != nil && date(s) != nil
+        s.range(of: #"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}"#, options: .regularExpression) != nil && date(fullYear(s)) != nil
     }
 
     /// The file's bytes as text: UTF-8, or UTF-16 (with or without the mark that says so, as spreadsheet programs
@@ -164,14 +215,32 @@ enum TripImport {
             if iEnd < 0 || iEnd == iStart { iEnd = dated.count > 1 ? dated[1] : -1 }
         }
         if iStart < 0 || iKm < 0 { return [] }
+        // The day in one column and the times in others ("07/05/26" · "10:17" · "10:43"): the first two columns
+        // that hold only a time of day are when the trip started and ended.
+        let sample = rows.dropFirst().prefix(20).map { split($0, sep) }
+        func isClock(_ s: String) -> Bool { s.range(of: #"^\d{1,2}:\d{2}(:\d{2})?$"#, options: .regularExpression) != nil }
+        let times = cols.indices.filter { i in
+            i != iDur && i != iStart && i != iEnd && sample.filter { r in i < r.count && isClock(trim(r[i])) }.count * 2 > sample.count
+        }
         var out: [Row] = []
         for line in rows.dropFirst() {
             let c = split(line, sep)
             func at(_ i: Int) -> String? { i >= 0 && i < c.count ? c[i] : nil }
-            guard let start = at(iStart).flatMap({ date($0) }) else { continue }
+            let day = at(iStart)
+            let atStart = times.first.flatMap { at($0) }.map { trim($0) }.flatMap { isClock($0) ? $0 : nil }
+            var startByClock: Int64? = nil
+            if let d = day, let t = atStart, !d.contains(":") { startByClock = date(fullYear(d) + " " + t) }
+            guard let start = startByClock ?? day.flatMap({ date(fullYear($0)) }) else { continue }
             guard let km = num(at(iKm)) else { continue }
+            let atEnd = times.count > 1 ? at(times[1]).map { trim($0) }.flatMap { isClock($0) ? $0 : nil } : nil
+            var endByClock: Int64? = nil
+            if iEnd < 0, let d = day, atStart != nil, let t = atEnd, !d.contains(":"), let e = date(fullYear(d) + " " + t) {
+                endByClock = e < start ? e + 86_400_000 : e
+            }
             var end = start
             if let e = at(iEnd).flatMap({ date($0) }) {
+                end = e
+            } else if let e = endByClock {
                 end = e
             } else if let dur = at(iDur).flatMap({ minutes($0) }) {
                 end = start &+ JSONValue.javaLong(dur * 60_000)
