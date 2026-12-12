@@ -65,6 +65,10 @@ data class ChargeSession(
     val source: String?,      // charger name/operator if a known public charger is right there
     /** True when [kwh] comes from the energy the car reported in the battery (not from % × battery size). */
     val measured: Boolean = false,
+    /** Where it was, set by hand: "home", a known charger's id ("k1" …) or "public". Null: from the car's position. */
+    val placeId: String? = null,
+    /** The price per kWh, set by hand (a total cost is kept as total ÷ kWh). Null: the place's price. */
+    val price: Double? = null,
 ) {
     val hours: Double get() = (end - start) / 3_600_000.0
     val avgKw: Double? get() = if (hours > 0.05) kwh / hours else null
@@ -74,6 +78,7 @@ data class ChargeSession(
         .put("peakKw", peakKw ?: JSONObject.NULL).put("mode", mode ?: JSONObject.NULL)
         .put("lat", lat ?: JSONObject.NULL).put("lon", lon ?: JSONObject.NULL)
         .put("address", address ?: JSONObject.NULL).put("source", source ?: JSONObject.NULL).put("measured", measured)
+        .apply { placeId?.let { put("place", it) }; price?.let { put("price", it) } }
 
     companion object {
         fun fromJson(j: JSONObject) = ChargeSession(
@@ -83,6 +88,8 @@ data class ChargeSession(
             if (j.isNull("lat")) null else j.optDouble("lat"), if (j.isNull("lon")) null else j.optDouble("lon"),
             if (j.isNull("address")) null else j.optString("address"), if (j.isNull("source")) null else j.optString("source"),
             j.optBoolean("measured", false),
+            placeId = j.optString("place").ifEmpty { null },
+            price = if (j.has("price") && !j.isNull("price")) j.optDouble("price").takeIf { !it.isNaN() } else null,
         )
 
         /**
@@ -255,16 +262,38 @@ object ChargeLog {
     // ---------------- places ----------------
 
     fun match(s: ChargeSession, cfg: PlacesConfig = _places.value): PlaceMatch {
+        val m = place(s, cfg)
+        // A price set by hand on the session wins over the place's.
+        return if (s.price != null) m.copy(price = s.price) else m
+    }
+
+    private fun place(s: ChargeSession, cfg: PlacesConfig): PlaceMatch {
+        // Set by hand on the session: Home, one of the known chargers, or "somewhere else".
+        when (val id = s.placeId) {
+            null -> {}
+            "home" -> cfg.home?.let { h -> return PlaceMatch("home", "Home", h.price) }
+            "public" -> return away(s, cfg)
+            else -> cfg.known.firstOrNull { it.id == id }?.let { k -> return PlaceMatch("known", k.name.ifBlank { "Known charger" }, k.price) }
+        }
         val lat = s.lat; val lon = s.lon
         if (lat != null && lon != null) {
             cfg.home?.let { h -> if (h.lat != null && h.lon != null && distanceM(lat, lon, h.lat, h.lon) <= 50) return PlaceMatch("home", "Home", h.price) }
             cfg.known.forEach { k -> if (k.lat != null && k.lon != null && distanceM(lat, lon, k.lat, k.lon) <= 75) return PlaceMatch("known", k.name.ifBlank { "Known charger" }, k.price) }
         }
+        return away(s, cfg)
+    }
+
+    /** Not at home or a known charger: the public price estimate, if one is set. */
+    private fun away(s: ChargeSession, cfg: PlacesConfig): PlaceMatch {
         val dc = s.mode == "Quick"
         val price = (if (dc) cfg.publicDcPrice else cfg.publicAcPrice).takeIf { it > 0 }
-        val label = s.source ?: s.address ?: if (lat == null) "Unknown place" else "Away"
-        return PlaceMatch(if (lat == null) "unknown" else "public", label, price)
+        val label = s.source ?: s.address ?: if (s.lat == null) "Unknown place" else "Away"
+        return PlaceMatch(if (s.lat == null) "unknown" else "public", label, price)
     }
+
+    /** Sets where a session was and its price by hand ([placeId] or [price] null: worked out as usual). */
+    fun edit(id: Long, placeId: String?, price: Double?) =
+        save(loadSessions().map { if (it.id == id) it.copy(placeId = placeId, price = price) else it })
 
     fun savePlaces(cfg: PlacesConfig) {
         _places.value = cfg

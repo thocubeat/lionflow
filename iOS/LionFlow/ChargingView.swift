@@ -442,12 +442,23 @@ private struct SheetHeader: View {
 
 /** One charging session in full. */
 private struct SessionSheet: View {
+    @EnvironmentObject private var model: AppModel
     @Environment(\.lf) private var c
-    let sess: ChargeSession
+    let shown: ChargeSession
     let onClose: () -> Void
     @State private var confirmDelete = false
+    @State private var pickPlace = false
+    @State private var editPrice = false
+
+    init(sess: ChargeSession, onClose: @escaping () -> Void) {
+        shown = sess
+        self.onClose = onClose
+    }
 
     var body: some View {
+        // The session as it is now: changing its place or price shows at once.
+        let _ = model.dataVersion
+        let sess = ChargeLog.sessions.first { $0.id == shown.id } ?? shown
         let cfg = ChargeLog.places
         let m = ChargeLog.match(sess, cfg)
         let home = m.kind == "home"
@@ -502,17 +513,37 @@ private struct SessionSheet: View {
                     StatTile(label: "Average", value: sess.avgKw.map { "\(f1($0)) kW" } ?? "—")
                     StatTile(label: "Peak", value: sess.peakKw.map { "\(f1($0)) kW" } ?? "—")
                 }
+                // Where: tap to set it by hand (GPS can drift a little, or the car didn't say where it was).
                 HStack(spacing: 12) {
                     LfIcon(LfIcons.pin, c.muted, 20)
                     VStack(alignment: .leading, spacing: 0) {
                         T(whereTitle).font(LfType.label).foregroundColor(c.text)
                         T(whereText).font(LfType.small).foregroundColor(c.muted)
+                        if sess.placeId != nil { T("Set by hand").font(LfType.tiny).foregroundColor(c.muted) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    T("Change").font(.system(size: 13, weight: .semibold)).foregroundColor(c.accentInk)
                 }
                 .padding(16)
                 .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(c.card))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(c.line, lineWidth: 1))
+                .tap { pickPlace = true }
+                // Price: set by hand, per kWh or as the total.
+                HStack(spacing: 12) {
+                    LfIcon(LfIcons.bolt, c.muted, 20)
+                    VStack(alignment: .leading, spacing: 0) {
+                        T("Price").font(LfType.label).foregroundColor(c.text)
+                        Plain((m.price.map { $0 == 0 ? tr("Free") : Fmt.fixed($0, 2) + " \(cfg.currency)/kWh" } ?? tr("No price"))
+                              + (sess.price != nil ? " · " + tr("Set by hand") : ""))
+                            .font(LfType.small).foregroundColor(c.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    T("Change").font(.system(size: 13, weight: .semibold)).foregroundColor(c.accentInk)
+                }
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(c.card))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(c.line, lineWidth: 1))
+                .tap { editPrice = true }
                 HStack {
                     T(confirmDelete ? "Tap again to delete" : "Delete session").font(LfType.label).foregroundColor(c.danger).padding(.vertical, 12).tap {
                         if confirmDelete {
@@ -531,6 +562,93 @@ private struct SessionSheet: View {
             .padding(.bottom, 24)
         }
         .background(c.bg.ignoresSafeArea())
+        .sheet(isPresented: $pickPlace) {
+            PickerSheet(title: "Where was this?", options: placeOptions(cfg), selected: sess.placeId ?? "auto", translate: false) { id in
+                ChargeLog.edit(sess.id, placeId: id == "auto" ? nil : id, price: sess.price)
+                pickPlace = false
+            }
+            .environment(\.lf, c)
+        }
+        .sheet(isPresented: $editPrice) {
+            SessionPriceSheet(sess: sess, currency: cfg.currency) { editPrice = false }.environment(\.lf, c)
+        }
+    }
+
+    /// Automatic (from the position), Home, each known charger, or somewhere else.
+    private func placeOptions(_ cfg: PlacesConfig) -> [(String, String)] {
+        var out: [(String, String)] = [("auto", tr("Automatic (from the car's position)"))]
+        if cfg.home != nil { out.append(("home", tr("Home"))) }
+        for k in cfg.known { out.append((k.id, k.name.allSatisfy({ $0.isWhitespace }) ? tr("Known charger") : k.name)) }
+        out.append(("public", tr("Public / other")))
+        return out
+    }
+}
+
+/** The price of one charging session, per kWh or as the total, set by hand. */
+private struct SessionPriceSheet: View {
+    @Environment(\.lf) private var c
+    let sess: ChargeSession
+    let currency: String
+    let onClose: () -> Void
+    @State private var perKwh = ""
+    @State private var total = ""
+    @State private var loaded = false
+    /** The field typed in last ("perKwh" or "total"): it decides what is saved. */
+    @State private var last = "perKwh"
+
+    private func num(_ t: String) -> Double? {
+        guard let v = Double(t.replacingOccurrences(of: ",", with: ".")), v >= 0 else { return nil }
+        return v
+    }
+
+    /// The price per kWh to save: the total over the kWh when the total was typed last, else the price typed.
+    private var price: Double? {
+        if last == "total", let t = num(total), sess.kwh > 0 { return t / sess.kwh }
+        return num(perKwh) ?? (sess.kwh > 0 ? num(total).map { $0 / sess.kwh } : nil)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                T("Price of this session").font(LfType.stat).foregroundColor(c.text).padding(.bottom, 4)
+                T("Enter the price per kWh, or what the whole session cost. \(kwhText(sess.kwh)) went into the battery.")
+                    .font(LfType.small).foregroundColor(c.muted)
+                LfField(label: "Price per kWh (\(currency))", text: $perKwh, keyboard: .decimalPad)
+                    .onChange(of: perKwh) { _ in if loaded { last = "perKwh" } }
+                LfField(label: "Total cost (\(currency))", text: $total, keyboard: .decimalPad)
+                    .onChange(of: total) { _ in if loaded { last = "total" } }
+                if let p = price {
+                    Plain("= " + Fmt.fixed(p, 2) + " \(currency)/kWh · " + money(p * sess.kwh, currency))
+                        .font(LfType.tiny).foregroundColor(c.muted)
+                }
+                if sess.price != nil {
+                    T("Use the place's price").font(.system(size: 13, weight: .semibold)).foregroundColor(c.accentInk).padding(.vertical, 6).tap {
+                        ChargeLog.edit(sess.id, placeId: sess.placeId, price: nil)
+                        onClose()
+                    }
+                }
+                HStack {
+                    Spacer()
+                    T("Cancel").font(LfType.label).foregroundColor(c.muted).padding(12).tap(onClose)
+                    T("Save").font(LfType.label).foregroundColor(c.accentInk).padding(12).tap {
+                        // The total is kept exactly: as a price per kWh that gives that total.
+                        if let p = price { ChargeLog.edit(sess.id, placeId: sess.placeId, price: p) }
+                        onClose()
+                    }
+                }
+            }
+            .padding(24)
+        }
+        .background(c.card.ignoresSafeArea())
+        .onAppear {
+            if loaded { return }
+            if let p = sess.price {
+                perKwh = Fmt.fixed(p, 2)
+                total = Fmt.fixed(p * sess.kwh, 2)
+                last = "total"
+            }
+            DispatchQueue.main.async { loaded = true }
+        }
     }
 }
 

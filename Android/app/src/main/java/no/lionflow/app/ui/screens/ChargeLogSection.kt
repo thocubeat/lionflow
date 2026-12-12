@@ -173,9 +173,14 @@ private fun SessionRow(sess: ChargeSession, cfg: PlacesConfig, onClick: () -> Un
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun SessionDialog(sess: ChargeSession, cfg: PlacesConfig, s: AppSettings, onClose: () -> Unit) {
+private fun SessionDialog(shown: ChargeSession, cfg: PlacesConfig, s: AppSettings, onClose: () -> Unit) {
     val c = LocalLf.current
+    // The session as it is now: changing its place or price shows at once.
+    val all by ChargeLog.sessions.collectAsState()
+    val sess = all.firstOrNull { it.id == shown.id } ?: shown
     val m = ChargeLog.match(sess, cfg)
+    var pickPlace by remember { mutableStateOf(false) }
+    var editPrice by remember { mutableStateOf(false) }
     val day = SimpleDateFormat("EEE d MMM yyyy", no.lionflow.app.ui.l10n.L10n.locale)
     val hm = SimpleDateFormat(no.lionflow.app.ui.l10n.TimeFmt.pattern("HH:mm"), no.lionflow.app.ui.l10n.L10n.locale)
     var confirmDelete by remember { mutableStateOf(false) }
@@ -236,14 +241,29 @@ private fun SessionDialog(sess: ChargeSession, cfg: PlacesConfig, s: AppSettings
                 StatTile(Modifier.weight(1f), "Peak", sess.peakKw?.let { "${f1(it)} kW" } ?: "—")
             }
 
-            // Where
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(18.dp)).padding(16.dp),
+            // Where: tap to set it by hand (GPS can drift a little, or the car didn't say where it was)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(18.dp))
+                .clickable { pickPlace = true }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LfIcon(LfIcons.Pin, c.muted, 20.dp)
                 Column(Modifier.weight(1f)) {
                     Text(when (m.kind) { "home" -> "Home"; "known" -> "${m.label} (your charger)"; else -> sess.source ?: "Public / other" }, style = Type.label, color = c.text)
                     Text(sess.address ?: if (sess.lat == null) "The car didn't report a position" else "Looking up address…", style = Type.small, color = c.muted)
+                    if (sess.placeId != null) Text("Set by hand", style = Type.tiny, color = c.muted)
                 }
+                Text("Change", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk)
+            }
+            // Price: set by hand, per kWh or as the total
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(18.dp))
+                .clickable { editPrice = true }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LfIcon(LfIcons.Bolt, c.muted, 20.dp)
+                Column(Modifier.weight(1f)) {
+                    Text("Price", style = Type.label, color = c.text)
+                    Text(when { m.price == null -> "No price"; m.price == 0.0 -> "Free"; else -> String.format(Locale.US, "%.2f", m.price) + " ${cfg.currency}/kWh" } +
+                        if (sess.price != null) " · " + no.lionflow.app.ui.l10n.L10n.tr("Set by hand") else "", style = Type.small, color = c.muted)
+                }
+                Text("Change", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk)
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -255,6 +275,81 @@ private fun SessionDialog(sess: ChargeSession, cfg: PlacesConfig, s: AppSettings
             }
         }
     }
+    if (pickPlace) PlaceChoice(sess, cfg) { pickPlace = false }
+    if (editPrice) PriceEdit(sess, cfg) { editPrice = false }
+}
+
+/** Where a charging session was: Home, one of the known chargers, somewhere else, or worked out from the position. */
+@Composable
+private fun PlaceChoice(sess: ChargeSession, cfg: PlacesConfig, onClose: () -> Unit) {
+    val c = LocalLf.current
+    val options = buildList {
+        add(null to no.lionflow.app.ui.l10n.L10n.tr("Automatic (from the car's position)"))
+        cfg.home?.let { add("home" to no.lionflow.app.ui.l10n.L10n.tr("Home")) }
+        cfg.known.forEach { k -> add(k.id to k.name.ifBlank { no.lionflow.app.ui.l10n.L10n.tr("Known charger") }) }
+        add("public" to no.lionflow.app.ui.l10n.L10n.tr("Public / other"))
+    }
+    AlertDialog(
+        onDismissRequest = onClose, containerColor = c.card,
+        title = { Text("Where was this?", color = c.text) },
+        text = {
+            Column {
+                if (cfg.home == null) Text("Set up Home and your chargers under Places & prices to pick them here.", style = Type.small, color = c.muted,
+                    modifier = Modifier.padding(bottom = 8.dp))
+                options.forEach { (id, label) ->
+                    val on = id == sess.placeId
+                    androidx.compose.material3.Text(label, style = Type.body, color = if (on) c.accentInk else c.text,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.fillMaxWidth().clickable { ChargeLog.edit(sess.id, id, sess.price); onClose() }.padding(vertical = 12.dp))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close", color = c.accentInk) } },
+    )
+}
+
+/** The price of one charging session, per kWh or as the total, set by hand. */
+@Composable
+private fun PriceEdit(sess: ChargeSession, cfg: PlacesConfig, onClose: () -> Unit) {
+    val c = LocalLf.current
+    fun fmt(v: Double) = String.format(Locale.US, "%.2f", v)
+    var perKwh by remember { mutableStateOf(sess.price?.let { fmt(it) } ?: "") }
+    var total by remember { mutableStateOf(sess.price?.let { fmt(it * sess.kwh) } ?: "") }
+    fun num(t: String) = t.replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 }
+    val colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+        focusedTextColor = c.text, unfocusedTextColor = c.text, focusedBorderColor = c.accentInk, unfocusedBorderColor = c.line2,
+        focusedLabelColor = c.accentInk, unfocusedLabelColor = c.muted, cursorColor = c.accentInk,
+    )
+    AlertDialog(
+        onDismissRequest = onClose, containerColor = c.card,
+        title = { Text("Price of this session", color = c.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Enter the price per kWh, or what the whole session cost. ${kwh(sess.kwh)} went into the battery.", style = Type.small, color = c.muted)
+                androidx.compose.material3.OutlinedTextField(perKwh, { v ->
+                    perKwh = v.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(8)
+                    total = num(perKwh)?.let { fmt(it * sess.kwh) } ?: ""
+                }, singleLine = true, label = { Text("Price per kWh (${cfg.currency})") }, colors = colors,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+                androidx.compose.material3.OutlinedTextField(total, { v ->
+                    total = v.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(10)
+                    perKwh = num(total)?.takeIf { sess.kwh > 0 }?.let { fmt(it / sess.kwh) } ?: ""
+                }, singleLine = true, label = { Text("Total cost (${cfg.currency})") }, colors = colors,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+                if (sess.price != null) Text("Use the place's price", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk,
+                    modifier = Modifier.clickable { ChargeLog.edit(sess.id, sess.placeId, null); onClose() }.padding(vertical = 6.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                // The total is kept exactly: as a price per kWh that gives that total.
+                val p = num(total)?.takeIf { sess.kwh > 0 }?.let { it / sess.kwh } ?: num(perKwh)
+                if (p != null) ChargeLog.edit(sess.id, sess.placeId, p)
+                onClose()
+            }) { Text("Save", color = c.accentInk) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel", color = c.muted) } },
+    )
 }
 
 @Composable

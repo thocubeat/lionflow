@@ -51,6 +51,10 @@ struct ChargeSession: Equatable, Identifiable {
     var source: String?      // charger name/operator if a known public charger is right there
     /** True when `kwh` comes from the energy the car reported in the battery (not from % × battery size). */
     var measured = false
+    /** Where it was, set by hand: "home", a known charger's id ("k1" …) or "public". Nil: from the car's position. */
+    var placeId: String? = nil
+    /** The price per kWh, set by hand (a total cost is kept as total ÷ kWh). Nil: the place's price. */
+    var price: Double? = nil
 
     var hours: Double { Double(end - start) / 3_600_000.0 }
     var avgKw: Double? { hours > 0.05 ? kwh / hours : nil }
@@ -73,6 +77,8 @@ struct ChargeSession: Equatable, Identifiable {
         j.put("address", ChargeSession.orNull(address))
         j.put("source", ChargeSession.orNull(source))
         j.put("measured", measured)
+        if let p = placeId { j.put("place", p) }
+        if let p = price { j.put("price", p) }
         return j
     }
 
@@ -84,7 +90,9 @@ struct ChargeSession: Equatable, Identifiable {
             mode: j.isNull("mode") ? nil : j.optString("mode"),
             lat: j.isNull("lat") ? nil : j.optDouble("lat"), lon: j.isNull("lon") ? nil : j.optDouble("lon"),
             address: j.isNull("address") ? nil : j.optString("address"), source: j.isNull("source") ? nil : j.optString("source"),
-            measured: j.optBoolean("measured", false))
+            measured: j.optBoolean("measured", false),
+            placeId: j.optString("place").isEmpty ? nil : j.optString("place"),
+            price: j.has("price") && !j.isNull("price") ? j.num("price") : nil)
     }
 
     /// Battery health worked out from charging sessions: how many kWh went into the battery per 100 %, compared
@@ -290,6 +298,21 @@ enum ChargeLog {
 
     static func match(_ s: ChargeSession, _ cfg: PlacesConfig? = nil) -> PlaceMatch {
         let cfg = cfg ?? places
+        var m = place(s, cfg)
+        // A price set by hand on the session wins over the place's.
+        if let p = s.price { m.price = p }
+        return m
+    }
+
+    private static func place(_ s: ChargeSession, _ cfg: PlacesConfig) -> PlaceMatch {
+        // Set by hand on the session: Home, one of the known chargers, or "somewhere else".
+        if let id = s.placeId {
+            if id == "home", let h = cfg.home { return PlaceMatch(kind: "home", label: "Home", price: h.price) }
+            if id == "public" { return away(s, cfg) }
+            if let kn = cfg.known.first(where: { $0.id == id }) {
+                return PlaceMatch(kind: "known", label: kn.name.allSatisfy({ $0.isWhitespace }) ? "Known charger" : kn.name, price: kn.price)
+            }
+        }
         if let lat = s.lat, let lon = s.lon {
             if let h = cfg.home, let hla = h.lat, let hlo = h.lon, distanceM(lat, lon, hla, hlo) <= 50 { return PlaceMatch(kind: "home", label: "Home", price: h.price) }
             for kn in cfg.known {
@@ -298,10 +321,26 @@ enum ChargeLog {
                 }
             }
         }
+        return away(s, cfg)
+    }
+
+    /** Not at home or a known charger: the public price estimate, if one is set. */
+    private static func away(_ s: ChargeSession, _ cfg: PlacesConfig) -> PlaceMatch {
         let dc = s.mode == "Quick"
         let estimate = dc ? cfg.publicDcPrice : cfg.publicAcPrice
         let label = s.source ?? s.address ?? (s.lat == nil ? "Unknown place" : "Away")
         return PlaceMatch(kind: s.lat == nil ? "unknown" : "public", label: label, price: estimate > 0 ? estimate : nil)
+    }
+
+    /** Sets where a session was and its price by hand (`placeId` or `price` nil: worked out as usual). */
+    static func edit(_ id: Int64, placeId: String?, price: Double?) {
+        save(loadSessions().map { s in
+            guard s.id == id else { return s }
+            var e = s
+            e.placeId = placeId
+            e.price = price
+            return e
+        })
     }
 
     static func savePlaces(_ cfg: PlacesConfig) {
