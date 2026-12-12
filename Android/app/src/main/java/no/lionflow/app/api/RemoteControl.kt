@@ -514,6 +514,24 @@ class RemoteControl(private val api: StellantisApi, private val secure: SecureSt
         return true
     }
 
+    /**
+     * After "start pre-heating": checks that the car really started. The car takes the command (903) even when it
+     * won't run it, e.g. some cars while they are unlocked or a door is open. Null when the car could not be asked.
+     */
+    suspend fun confirmPreconditioningStarted(sentAt: Long): Boolean? {
+        for (wait in listOf(60_000L, 60_000L)) {
+            delay(wait)
+            val v = try { api.currentVehicle() } catch (_: Exception) { null } ?: return null
+            val st = try { api.readStatus(v) } catch (_: Exception) { return null }
+            if (st.preconditioningOn) return true
+            if ((st.updatedAtMillis ?: 0L) > sentAt + 15_000L) {
+                addLog("pre-heating: the car took the command but reports it is not pre-heating")
+                return false
+            }
+        }
+        return null
+    }
+
     /** The car's own charge limit: daily = stop at the limit set in the car, trip = charge to 100 %. */
     suspend fun chargeLimit(daily: Boolean, t: Tracker = Tracker()) =
         send("/VehCharge/limit", JSONObject().put("action", if (daily) "daily" else "trip"), t)

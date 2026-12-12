@@ -199,12 +199,21 @@ enum TripImport {
                            "rozpocz", "począt", "poczat", "inizio", "início", "alka", "aloit", "vertrek"], not: places)
         var iEnd = find(["end", "fin", "arrivee", "arrivée", "ende", "llegada", "arrivo", "slutt",
                          "zakoń", "zakon", "koniec", "fim", "eind", "slut", "loppu", "päätty", "paatty", "aankomst"], not: places)
-        let iKm = find(["distance", "km", "kilom", "afstand", "strecke", "lengde", "dystans", "odległ", "odleg"])
+        let iKm = find(["distance", "km", "kilom", "afstand", "strecke", "lengde", "dystans", "odległ", "odleg", "entfernung"])
         let iDur = find(["duree", "durée", "duration", "dauer", "duracion", "durata", "varighet", "tid", "time",
                          "trwan", "kesto", "varighed", "duur", "duração", "duracao"])
         let iKwh = find(["kwh", "energ", "electri"], not: ["/100", "100 km", "100km", "moy", "avg", "average"])
+        // Litres per 100 km (a petrol car) is not energy from the battery.
         let iAvg = find(["/100", "100 km", "100km", "moyen", "average", "durchschn", "media", "snitt",
-                         "średn", "sredn", "médi", "gemidd", "gennems", "keskim"])
+                         "średn", "sredn", "médi", "gemidd", "gennems", "keskim"], not: ["l/100"])
+        // A heading that says when, over cells that hold only a time of day ("Uhrzeit des Fahrbeginns"): the day is
+        // in another column, found below.
+        let firstRows = rows.dropFirst().prefix(20).map { split($0, sep) }
+        func onlyTimes(_ i: Int) -> Bool {
+            i >= 0 && firstRows.filter { r in i < r.count && trim(r[i]).range(of: #"^\d{1,2}:\d{2}(:\d{2})?$"#, options: .regularExpression) != nil }.count * 2 > firstRows.count
+        }
+        if onlyTimes(iStart) { iStart = -1 }
+        if onlyTimes(iEnd) { iEnd = -1 }
         // No heading that says when: the first column whose cells read as dates is the start, the next one the end.
         if iStart < 0 {
             let sample = rows.dropFirst().prefix(20).map { split($0, sep) }

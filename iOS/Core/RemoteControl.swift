@@ -675,6 +675,22 @@ final class RemoteControl: @unchecked Sendable {
         return true
     }
 
+    /// After "start pre-heating": checks that the car really started. The car takes the command (903) even when it
+    /// won't run it, e.g. some cars while they are unlocked or a door is open. Nil when the car could not be asked.
+    func confirmPreconditioningStarted(sentAt: Int64) async -> Bool? {
+        for _ in 0...1 {
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard let v = try? await api.currentVehicle() else { return nil }
+            guard let st = try? await api.readStatus(v) else { return nil }
+            if st.preconditioningOn { return true }
+            if (st.updatedAtMillis ?? 0) > sentAt + 15_000 {
+                addLog("pre-heating: the car took the command but reports it is not pre-heating")
+                return false
+            }
+        }
+        return nil
+    }
+
     /** The car's own charge limit: daily = stop at the limit set in the car, trip = charge to 100 %. */
     func chargeLimit(_ daily: Bool, _ t: Tracker = Tracker()) async -> CommandResult {
         await send("/VehCharge/limit", JSONObject().put("action", daily ? "daily" : "trip"), t)

@@ -967,6 +967,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             refresh()
         }
+        if (on && r !is CommandResult.Failed) viewModelScope.launch {
+            if (remote.confirmPreconditioningStarted(sentAt) == false) {
+                holdPrecond = null
+                toast(no.lionflow.app.ui.l10n.L10n.tr("The car took the command but did not start pre-heating. Some cars won't while unlocked or with a door open."))
+            }
+            refresh()
+        }
         r
     }
 

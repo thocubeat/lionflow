@@ -369,6 +369,14 @@ private fun BatteryCard(vm: AppViewModel, ui: UiState, s: AppSettings) {
         }
         Spacer(Modifier.height(6.dp))
         ProgressBar(((st?.batteryPct ?: 0.0) / 100.0).toFloat(), c.meter)
+        // A plug-in hybrid: the petrol tank too, as the car's own display shows it.
+        if (st != null && st.energyType != "Fuel" && (st.fuelPct != null || st.fuelRangeKm != null)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Fuel", style = Type.body, color = c.text2, modifier = Modifier.weight(1f))
+                androidx.compose.material3.Text(listOfNotNull(st.fuelPct?.let { "${it.toInt()} %" }, st.fuelRangeKm?.let { "≈ " + fmtDistance(it, s) }).joinToString(" · "),
+                    style = Type.label, color = c.text)
+            }
+        }
         if (no.lionflow.app.ui.Caps.battery(st)) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LfIcon(if (st?.isCharging == true) LfIcons.Bolt else LfIcons.Plug, if (st?.isCharging == true) c.accentInk else c.text2, 20.dp)
             Text(chargingLine(st, s), style = Type.body, color = c.text2, modifier = Modifier.weight(1f))

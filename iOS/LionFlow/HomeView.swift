@@ -538,6 +538,16 @@ private struct BatteryCard: View {
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(c.accent))
             }
             ProgressBar(fraction: (st?.batteryPct ?? 0) / 100, color: c.meter).padding(.top, 6)
+            // A plug-in hybrid: the petrol tank too, as the car's own display shows it.
+            if let st = st, st.energyType != "Fuel", st.fuelPct != nil || st.fuelRangeKm != nil {
+                HStack {
+                    T("Fuel").font(LfType.body).foregroundColor(c.text2)
+                    Spacer()
+                    Plain([st.fuelPct.map { "\(Int($0)) %" }, st.fuelRangeKm.map { "≈ " + fmtDistance($0, model.prefs) }].compactMap { $0 }.joined(separator: " · "))
+                        .font(LfType.label).foregroundColor(c.text)
+                }
+                .padding(.top, 6)
+            }
             if battery {
                 HStack(spacing: 10) {
                     LfIcon(st?.isCharging == true ? LfIcons.bolt : LfIcons.plug, st?.isCharging == true ? c.accentInk : c.text2, 20)

@@ -1302,6 +1302,15 @@ final class AppModel: ObservableObject {
                     self.refresh()
                 }
             }
+            if on, !failed {
+                Task { @MainActor in
+                    if await self.remote.confirmPreconditioningStarted(sentAt: sentAt) == false {
+                        self.holdPrecond = nil
+                        self.toast(tr("The car took the command but did not start pre-heating. Some cars won't while unlocked or with a door open."))
+                    }
+                    self.refresh()
+                }
+            }
             return r
         }
     }

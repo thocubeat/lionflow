@@ -108,12 +108,20 @@ object TripImport {
         var iEnd = find("end", "fin", "arrivee", "arrivée", "ende", "llegada", "arrivo", "slutt",
             "zakoń", "zakon", "koniec", "fim", "eind", "slut", "loppu", "päätty", "paatty", "aankomst",
             not = listOf("km", "mileage", "kilom", "odom", "lieu", "adresse", "address", "posit", "place", "lat", "lon"))
-        val iKm = find("distance", "km", "kilom", "afstand", "strecke", "lengde", "dystans", "odległ", "odleg")
+        val iKm = find("distance", "km", "kilom", "afstand", "strecke", "lengde", "dystans", "odległ", "odleg", "entfernung")
         val iDur = find("duree", "durée", "duration", "dauer", "duracion", "durata", "varighet", "tid", "time",
             "trwan", "kesto", "varighed", "duur", "duração", "duracao")
         val iKwh = find("kwh", "energ", "electri", not = listOf("/100", "100 km", "100km", "moy", "avg", "average"))
+        // Litres per 100 km (a petrol car) is not energy from the battery.
         val iAvg = find("/100", "100 km", "100km", "moyen", "average", "durchschn", "media", "snitt",
-            "średn", "sredn", "médi", "gemidd", "gennems", "keskim")
+            "średn", "sredn", "médi", "gemidd", "gennems", "keskim", not = listOf("l/100"))
+        // A heading that says when, over cells that hold only a time of day ("Uhrzeit des Fahrbeginns"): the day is
+        // in another column, found below.
+        val clockOnly = Regex("^\\d{1,2}:\\d{2}(:\\d{2})?$")
+        val firstRows = lines.drop(1).take(20).map { split(it, sep) }
+        fun onlyTimes(i: Int) = i >= 0 && firstRows.count { r -> r.getOrNull(i)?.trim()?.let { clockOnly.matches(it) } == true } * 2 > firstRows.size
+        if (onlyTimes(iStart)) iStart = -1
+        if (onlyTimes(iEnd)) iEnd = -1
         // No heading that says when: the first column whose cells read as dates is the start, the next one the end.
         if (iStart < 0) {
             val sample = lines.drop(1).take(20).map { split(it, sep) }
