@@ -33,6 +33,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -92,8 +96,21 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
         GroupCard {
             val system = s.theme == "system"
             ToggleRow("Dark mode", if (system) "Follows the phone right now" else null, c.isDark) { v -> set { it.copy(theme = if (v) "dark" else "light") } }
-            ToggleRow("Follow the phone's setting", "Switches between light and dark with the phone", system, showDivider = false) { v ->
+            ToggleRow("Follow the phone's setting", "Switches between light and dark with the phone", system) { v ->
                 set { it.copy(theme = if (v) "system" else if (c.isDark) "dark" else "light") }
+            }
+            // The accent colour: one round button per colour.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Accent colour", style = Type.label, color = c.text, modifier = Modifier.weight(1f))
+                no.lionflow.app.ui.theme.ACCENTS.forEach { a ->
+                    val on = s.accent == a.id
+                    val label = no.lionflow.app.ui.l10n.L10n.tr(a.name)
+                    Box(Modifier.padding(start = 8.dp).size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(androidx.compose.ui.graphics.Color(a.color))
+                        .border(if (on) 3.dp else 1.dp, if (on) c.text else c.line2, androidx.compose.foundation.shape.CircleShape)
+                        .clickable { set { it.copy(accent = a.id) } }
+                        .semantics { contentDescription = label; selected = on })
+                }
             }
         }
 

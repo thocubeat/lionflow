@@ -185,10 +185,30 @@ struct SettingsView: View {
         let system = model.prefs.theme == "system"
         GroupCard {
             ToggleRow(title: "Dark mode", subtitle: system ? "Follows the phone right now" : nil, on: c.isDark) { v in model.update { $0.theme = v ? "dark" : "light" } }
-            ToggleRow(title: "Follow the phone's setting", subtitle: "Switches between light and dark with the phone", on: system, showDivider: false) { v in
+            ToggleRow(title: "Follow the phone's setting", subtitle: "Switches between light and dark with the phone", on: system) { v in
                 let dark = c.isDark
                 model.update { $0.theme = v ? "system" : (dark ? "dark" : "light") }
             }
+            // The accent colour: one round button per colour.
+            HStack(spacing: 8) {
+                T("Accent colour").font(LfType.label).foregroundColor(c.text)
+                Spacer()
+                ForEach(Accent.all, id: \.id) { a in
+                    let on = model.prefs.accent == a.id
+                    Button(action: { model.update { $0.accent = a.id } }) {
+                        Circle().fill(Color(hex: a.color))
+                            .frame(width: 30, height: 30)
+                            .overlay(Circle().strokeBorder(on ? c.text : c.line2, lineWidth: on ? 3 : 1))
+                            .frame(width: 38, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: tr(a.name)))
+                    .accessibilityAddTraits(on ? [.isSelected] : [])
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
         }
     }
 

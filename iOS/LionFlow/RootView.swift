@@ -33,11 +33,13 @@ struct RootView: View {
     @State private var pinFor: PendingPin?
 
     private var colors: LfColors {
+        let base: LfColors
         switch model.prefs.theme {
-        case "light": return .light
-        case "dark": return .dark
-        default: return system == .dark ? .dark : .light
+        case "light": base = .light
+        case "dark": base = .dark
+        default: base = system == .dark ? .dark : .light
         }
+        return base.withAccent(model.prefs.accent)
     }
 
     private func confirm(_ label: String, _ action: @escaping () -> Void) {

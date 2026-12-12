@@ -95,7 +95,7 @@ fun LionFlowRoot(vm: AppViewModel, platform: Platform) {
         }
     }
 
-    LionFlowTheme(settings.theme) {
+    LionFlowTheme(settings.theme, settings.accent) {
         CompositionLocalProvider(LocalPlatform provides platform, LocalConfirm provides confirm) {
             val c = LocalLf.current
             Box(Modifier.fillMaxSize().background(c.bg)) {

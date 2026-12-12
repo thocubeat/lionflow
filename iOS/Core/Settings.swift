@@ -2,6 +2,7 @@ import Foundation
 
 struct AppSettings: Equatable {
     var theme = "dark"                // dark | light | system
+    var accent = "lime"               // the accent colour: lime | blue | teal | violet | pink
     var distanceUnit = "km"           // km | mi
     var tempUnit = "c"                // c | f
     var autoRefresh = true
@@ -70,7 +71,7 @@ struct AppSettings: Equatable {
 
     // Each setting once, by the name it is saved under.
     private static let strings: [(String, WritableKeyPath<AppSettings, String>)] = [
-        ("theme", \.theme), ("dist", \.distanceUnit), ("temp", \.tempUnit), ("country", \.country), ("brand", \.brand), ("nobil", \.nobilKey),
+        ("theme", \.theme), ("accent", \.accent), ("dist", \.distanceUnit), ("temp", \.tempUnit), ("country", \.country), ("brand", \.brand), ("nobil", \.nobilKey),
         ("carName", \.carName), ("smartMode", \.smartMode), ("chargerSource", \.chargerSource), ("language", \.language), ("timeFormat", \.timeFormat), ("chargeSpeed", \.chargeSpeed),
         ("routeBtAddr", \.routeBtAddr), ("routeBtName", \.routeBtName), ("homeOrder", \.homeOrder), ("homeHidden", \.homeHidden),
         ("watchHidden", \.watchHidden), ("carHidden", \.carHidden), ("watchOrder", \.watchOrder),

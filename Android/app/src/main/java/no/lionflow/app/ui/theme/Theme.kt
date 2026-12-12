@@ -74,6 +74,32 @@ val LightLf = LfColors(
 
 val LocalLf = staticCompositionLocalOf { DarkLf }
 
+/**
+ * An accent colour to pick in Settings (lime is LionFlow's own): the colour itself (also the accent in dark mode),
+ * its darker forms for text and meters on the light theme, and the soft "all good" colours in dark and light.
+ */
+class Accent(
+    val id: String, val name: String, val color: Long, val inkLight: Long, val meterLight: Long,
+    val okBgDark: Long, val okLineDark: Long, val okTextDark: Long, val okBgLight: Long, val okLineLight: Long, val okTextLight: Long,
+)
+
+val ACCENTS = listOf(
+    Accent("lime", "Lime", 0xFFC6F36B, 0xFF3F6600, 0xFF558F00, 0xFF1A1E12, 0xFF2F3A1A, 0xFFE4F7C2, 0xFFEEF5D8, 0xFFD0E39C, 0xFF2A4300),
+    Accent("blue", "Blue", 0xFF7DB7FF, 0xFF1F5FBF, 0xFF2B6FD6, 0xFF121A26, 0xFF1E2C40, 0xFFD6E6FF, 0xFFE3EEFC, 0xFFB9D3F7, 0xFF123A73),
+    Accent("teal", "Teal", 0xFF5EEAD4, 0xFF0F6E62, 0xFF13897A, 0xFF0F1F1D, 0xFF1B3833, 0xFFCFF7F0, 0xFFDDF6F2, 0xFFA9E6DC, 0xFF0B4A42),
+    Accent("violet", "Violet", 0xFFB9A6FF, 0xFF5A3FC0, 0xFF6A4FD6, 0xFF19162A, 0xFF2B2547, 0xFFE5DEFF, 0xFFECE7FD, 0xFFCFC4F7, 0xFF35237A),
+    Accent("pink", "Pink", 0xFFFF8FC7, 0xFFA3245F, 0xFFC2367A, 0xFF24141C, 0xFF3D2230, 0xFFFFD9EC, 0xFFFCE6F1, 0xFFF2BFD9, 0xFF6B1840),
+)
+
+/** The theme's colours with another accent colour ([id] from [ACCENTS]; lime, or one not known, leaves them as they are). */
+fun LfColors.withAccent(id: String): LfColors {
+    val a = ACCENTS.firstOrNull { it.id == id }?.takeIf { it.id != "lime" } ?: return this
+    return if (isDark) copy(accent = Color(a.color), accentInk = Color(a.color), meter = Color(a.color),
+        okBg = Color(a.okBgDark), okLine = Color(a.okLineDark), okText = Color(a.okTextDark))
+    else copy(accent = Color(a.color), accentInk = Color(a.inkLight), meter = Color(a.meterLight),
+        okBg = Color(a.okBgLight), okLine = Color(a.okLineLight), okText = Color(a.okTextLight))
+}
+
 object Type {
     val display = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp)
     val title = display.copy(fontSize = 30.sp)
@@ -86,13 +112,13 @@ object Type {
 }
 
 @Composable
-fun LionFlowTheme(themePref: String, content: @Composable () -> Unit) {
+fun LionFlowTheme(themePref: String, accent: String = "lime", content: @Composable () -> Unit) {
     val dark = when (themePref) {
         "light" -> false
         "system" -> isSystemInDarkTheme()
         else -> true
     }
-    val lf = if (dark) DarkLf else LightLf
+    val lf = (if (dark) DarkLf else LightLf).withAccent(accent)
     val scheme = if (dark) darkColorScheme(
         primary = lf.accent, onPrimary = lf.onAccent, background = lf.bg, surface = lf.card,
         onBackground = lf.text, onSurface = lf.text, surfaceVariant = lf.raised, outline = lf.line2,

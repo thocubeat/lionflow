@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 data class AppSettings(
     val theme: String = "dark",          // dark | light | system
+    val accent: String = "lime",         // the accent colour: lime | blue | teal | violet | pink
     val distanceUnit: String = "km",     // km | mi
     val tempUnit: String = "c",          // c | f
     val autoRefresh: Boolean = true,
@@ -109,6 +110,7 @@ class SettingsStore internal constructor(private val p: SharedPreferences, priva
 
     private fun load() = AppSettings(
         theme = p.getString("theme", "dark") ?: "dark",
+        accent = p.getString("accent", "lime") ?: "lime",
         distanceUnit = p.getString("dist", "km") ?: "km",
         tempUnit = p.getString("temp", "c") ?: "c",
         autoRefresh = p.getBoolean("auto", true),
@@ -189,6 +191,7 @@ class SettingsStore internal constructor(private val p: SharedPreferences, priva
         val s = withBrandName(block(_state.value))
         p.edit()
             .putString("theme", s.theme)
+            .putString("accent", s.accent)
             .putString("dist", s.distanceUnit)
             .putString("temp", s.tempUnit)
             .putBoolean("auto", s.autoRefresh)
