@@ -122,7 +122,15 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
         return Triple(r.name, r.lat.last(), r.lon.last())
     }
 
-    override fun tapped(key: String) { if (key == TripPaint.RETRY) planner?.go() }
+    /** Google Maps or Waze, whichever is on the phone: the button on the card hands the drive to it. */
+    private val navApp by lazy { carContext.navApp() }
+
+    override fun tapped(key: String) {
+        when (key) {
+            TripPaint.RETRY -> planner?.go()
+            TripPaint.NAV -> destination()?.let { (name, la, lo) -> carContext.navigateTo(name, la, lo) }
+        }
+    }
 
     // ---------------- zoom and 3D ----------------
 
@@ -303,6 +311,7 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
             destName = if (r.name.trimEnd().endsWith("⇄")) "" else r.name.substringAfterLast("→ ").trim(), totalLabel = fmtDistance(r.totalKm, s),
             map = if (follow != null) followPic else mapPic, credit = CarMap.CREDIT,
             follow = follow,
+            navLabel = if (destination() != null) navApp?.let { tr("Navigate in {0}").replace("{0}", it) } else null,
         )
     }
 

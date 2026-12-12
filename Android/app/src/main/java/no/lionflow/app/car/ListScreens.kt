@@ -231,11 +231,18 @@ internal class ChargerListScreen(ctx: CarContext, ui: CarUi) : ListScreen(ctx, u
  * app (only to get a drawing surface), so Android Auto may send the request back here: [MainSession] then starts the
  * navigation on the phone, which Android Auto shows on the car's screen.
  */
+private val NAV_APPS = listOf("com.google.android.apps.maps" to "Google Maps", "com.waze" to "Waze")
+
+private fun CarContext.navPackage(): String? = NAV_APPS.map { it.first }.firstOrNull { p ->
+    try { packageManager.getPackageInfo(p, 0); true } catch (_: Exception) { false }
+}
+
+/** The navigation app a drive is handed to ("Google Maps" or "Waze"), or null when neither is on the phone. */
+internal fun CarContext.navApp(): String? = navPackage()?.let { p -> NAV_APPS.first { it.first == p }.second }
+
 internal fun CarContext.navigateTo(name: String, lat: Double, lon: Double) {
     val geo = String.format(Locale.US, "geo:%.6f,%.6f?q=%.6f,%.6f", lat, lon, lat, lon) + "(" + android.net.Uri.encode(name) + ")"
-    val nav = listOf("com.google.android.apps.maps", "com.waze").firstOrNull { p ->
-        try { packageManager.getPackageInfo(p, 0); true } catch (_: Exception) { false }
-    }
+    val nav = navPackage()
     fun intent(pkg: String?) = android.content.Intent(CarContext.ACTION_NAVIGATE, android.net.Uri.parse(geo)).apply { pkg?.let { setPackage(it) } }
     CarHub.handingOff(lat, lon)
     try { startCarApp(intent(nav)) } catch (_: Exception) {

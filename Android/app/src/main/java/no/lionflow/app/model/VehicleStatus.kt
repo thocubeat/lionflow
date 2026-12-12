@@ -89,6 +89,18 @@ data class VehicleStatus(
             return level
         }
 
+        /**
+         * The status shows that the car is charged from a plug: plugged in, charging, or with a charge target (Stellantis
+         * can report a full or partial charge target even when the car is unplugged). A 48 V mild hybrid never does.
+         */
+        fun showsExternalCharging(j: JSONObject): Boolean {
+            val energies = (j.optJSONArray("energies") ?: j.optJSONArray("energy"))?.objects().orEmpty()
+            val reportedCharging = energies.firstOrNull { it.optString("type") == "Electric" }?.obj("extension", "electric", "charging")
+            return reportedCharging?.optBoolean("plugged") == true ||
+                reportedCharging?.str("status") in setOf("InProgress", "Finished") ||
+                reportedCharging?.str("type") in setOf("Full", "Partial")
+        }
+
         fun parse(
             j: JSONObject,
             maintenance: JSONObject?,
@@ -98,11 +110,7 @@ data class VehicleStatus(
             // "energy" is the older name, still seen from some cars.
             val energies = (j.optJSONArray("energies") ?: j.optJSONArray("energy"))?.objects().orEmpty()
             val reportedElectric = energies.firstOrNull { it.optString("type") == "Electric" }
-            val reportedCharging = reportedElectric?.obj("extension", "electric", "charging")
-            // Stellantis can report a full or partial charge target even when the car is unplugged.
-            val supportsExternalCharging = reportedCharging?.optBoolean("plugged") == true ||
-                reportedCharging?.str("status") in setOf("InProgress", "Finished") ||
-                reportedCharging?.str("type") in setOf("Full", "Partial")
+            val supportsExternalCharging = showsExternalCharging(j)
             val fuelOnly = mildHybrid || (requireChargingEvidence && !supportsExternalCharging)
             val electric = reportedElectric.takeUnless { fuelOnly }
             val fuel = energies.firstOrNull { it.optString("type") == "Fuel" }

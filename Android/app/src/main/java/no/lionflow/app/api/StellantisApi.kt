@@ -106,9 +106,10 @@ data class Vehicle(
         else -> motorization.ifBlank { "Car" }
     }
 
-    internal fun parseStatus(status: JSONObject, maintenance: JSONObject?, manualOverride: Boolean?): VehicleStatus {
+    /** [plugInSeen]: this car has been seen plugged in or charging before, so it is a plug-in hybrid even when unplugged now. */
+    internal fun parseStatus(status: JSONObject, maintenance: JSONObject?, manualOverride: Boolean?, plugInSeen: Boolean = false): VehicleStatus {
         // Off opts out of mild-hybrid handling and restores the standard status parser.
-        val needsEvidence = manualOverride == null && !reportsPlugInHybrid && (powertrain in genericHybridMotorizations ||
+        val needsEvidence = manualOverride == null && !reportsPlugInHybrid && !plugInSeen && (powertrain in genericHybridMotorizations ||
             (powertrain in ambiguousMotorizations && status.optJSONArray("energies")?.objects()
                 ?.any { it.optString("type") == "Fuel" } == true))
         return VehicleStatus.parse(status, maintenance, mildHybrid = isMildHybrid(manualOverride),
@@ -398,7 +399,9 @@ class StellantisApi(private val ctx: Context, private val secure: SecureStore, p
 
     fun parseStatus(vehicle: Vehicle, status: JSONObject, maintenance: JSONObject? = null): VehicleStatus {
         no.lionflow.app.model.Battery12.note(ctx, status)
-        return vehicle.parseStatus(status, maintenance, settings.mildHybridOverride(vehicle.vin))
+        // A "Hybrid" that has been plugged in once is a plug-in hybrid: keep showing its battery when it is unplugged.
+        if (!settings.plugInSeen(vehicle.vin) && VehicleStatus.showsExternalCharging(status)) settings.setPlugInSeen(vehicle.vin)
+        return vehicle.parseStatus(status, maintenance, settings.mildHybridOverride(vehicle.vin), settings.plugInSeen(vehicle.vin))
     }
 
     suspend fun readStatus(vehicle: Vehicle): VehicleStatus = parseStatus(vehicle, status(vehicle))

@@ -371,6 +371,12 @@ class RemoteControl(private val api: StellantisApi, private val secure: SecureSt
             }
             outcome
         } catch (e: Exception) {
+            // The connection had dropped without the client noticing ("client not connected", "connection lost"):
+            // connect again and send once more.
+            if (!retried && e is org.eclipse.paho.client.mqttv3.MqttException && e.reasonCode in setOf(32104, 32109)) {
+                addLog("$service: the connection to Peugeot's server had dropped (MQTT code ${e.reasonCode}) · connecting again")
+                return@withLock null
+            }
             val msg = if (e is org.eclipse.paho.client.mqttv3.MqttException) when (e.reasonCode) {
                 // SUBACK 0x80: connected, but Peugeot won't let this account listen to the car.
                 128 -> "Peugeot refused remote control for this account (MQTT code 128). Usually remote services aren't active for this car: check in MyPeugeot that the remote service is activated and that pre-heating works there. This needs a subscription from the car brand: " + no.lionflow.app.model.Brands.current.eRemotePack + " for charging and pre-heating, " + no.lionflow.app.model.Brands.current.doorsPack + " for lock, lights and horn. If someone else added the car, they may need to share remote access."

@@ -630,9 +630,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val st = _ui.value.status
             val stale = st?.updatedAtMillis?.let { System.currentTimeMillis() - it > 5 * 60_000 } ?: true
             if (settings.value.wakeOnOpen && stale && st?.moving != true) {
-                remote.preWake(minIntervalMs = 10 * 60_000) {
-                    viewModelScope.launch { delay(4_000); refresh() }
-                }
+                remote.preWake(minIntervalMs = 10 * 60_000) { refreshAfterWake() }
             }
         }
     }
@@ -699,7 +697,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
         if (isDemo || !remote.isSetUp || _ui.value.status?.moving == true) return
         viewModelScope.launch {
-            remote.preWake(minIntervalMs = 60_000, force = true) { viewModelScope.launch { delay(4_000); refresh() } }
+            remote.preWake(minIntervalMs = 60_000, force = true) { refreshAfterWake() }
+        }
+    }
+
+    /**
+     * The car got the wake-up. It then sends fresh data to Peugeot's server, which can take from a few seconds to about
+     * a minute: read again after 4, 14, 34 and 74 seconds, until the data is new.
+     */
+    private fun refreshAfterWake() {
+        val sent = System.currentTimeMillis()
+        viewModelScope.launch {
+            for ((i, d) in listOf(4_000L, 10_000L, 20_000L, 40_000L).withIndex()) {
+                delay(d)
+                if (i > 0 && (_ui.value.status?.updatedAtMillis ?: 0L) >= sent - 15_000) break
+                refresh()
+            }
         }
     }
 

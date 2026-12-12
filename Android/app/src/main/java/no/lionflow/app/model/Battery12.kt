@@ -21,12 +21,12 @@ object Battery12 {
     @Volatile private var last: Double? = null
     @Volatile private var loaded = false
 
-    /** The reading in a status, or null when the car doesn't share it. */
+    /** The reading in a status, or null when the car doesn't share it (some cars send 0 then: not a reading). */
     fun reading(raw: JSONObject): Double? {
         val b = raw.optJSONObject("battery") ?: return null
         if (!b.has("voltage") || b.isNull("voltage")) return null
         val v = b.optDouble("voltage")
-        return if (v.isNaN()) null else v
+        return if (v.isNaN() || v < 5) null else v
     }
 
     fun label(v: Double): String = if (v > 30) "${v.roundToInt()} %" else String.format(Locale.US, "%.1f V", v)

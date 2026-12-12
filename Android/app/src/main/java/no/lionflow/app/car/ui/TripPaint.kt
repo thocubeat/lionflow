@@ -76,6 +76,8 @@ class TripModel(
     val speed: Int? = null, val speedUnit: String = "km/h",
     /** Zoomed in on the car (null: the whole route). */
     val follow: Follow? = null,
+    /** The label of a button on the card that starts the drive in a real navigation app ("Navigate in Google Maps"). */
+    val navLabel: String? = null,
 ) {
     /**
      * The map close around the car. [view] is the area of the map picture (its box is the picture's own pixels);
@@ -97,6 +99,7 @@ class TripLayout(val card: RectF, val map: RectF, val route: RectF, val panel: R
 
 object TripPaint {
     const val RETRY = "retry"
+    const val NAV = "nav"
 
     fun layout(k: Kit): TripLayout {
         val u = k.u
@@ -278,13 +281,20 @@ object TripPaint {
         var hB = ringR * 2.2f + 7.6f * u
         var hC = 15f * u
         val hD = if (hasNote) 3.4f * u + (noteLines.size - 1) * 4.6f * u else 0f
+        val hE = if (m.navLabel != null) 10.5f * u else 0f
         val room = r.height() - pad * 2f
-        val parts = if (hasNote) 4 else 3
+        val base = if (hasNote) 4 else 3
+        fun total(stop: Boolean, nav: Boolean, gap: Float): Float {
+            val parts = base - (if (stop) 0 else 1) + (if (nav) 1 else 0)
+            return hA + hB + (if (stop) hC else 0f) + hD + (if (nav) hE else 0f) + (parts - 1) * gap
+        }
         // When the card is low, smaller rings and a lower stop box before anything is left out.
-        if (hA + hB + hC + hD + (parts - 1) * 2.4f * u > room) { ringR = 7f * u; hB = ringR * 2.2f + 7.6f * u; hC = 12.5f * u }
-        val showStop = hA + hB + hC + hD + (parts - 1) * 2.2f * u <= room
-        val used = hA + hB + (if (showStop) hC else 0f) + hD
-        val n = parts - (if (showStop) 0 else 1)
+        if (total(true, hE > 0f, 2.4f * u) > room) { ringR = 7f * u; hB = ringR * 2.2f + 7.6f * u; hC = 12.5f * u }
+        // The button to drive there comes before the stop box; both go when there is no room.
+        val showNav = hE > 0f && total(false, true, 2.2f * u) <= room
+        val showStop = total(true, showNav, 2.2f * u) <= room
+        val used = hA + hB + (if (showStop) hC else 0f) + hD + (if (showNav) hE else 0f)
+        val n = base - (if (showStop) 0 else 1) + (if (showNav) 1 else 0)
         val gapY = ((room - used) / (n - 1).coerceAtLeast(1)).coerceIn(1.6f * u, 9f * u)
         var y = r.top + pad + ((room - used - gapY * (n - 1)) / 2f).coerceAtLeast(0f)
 
@@ -295,6 +305,15 @@ object TripPaint {
         y += hB + gapY
         if (showStop) { stopBox(c, k, m, RectF(left, y, right, y + hC)); y += hC + gapY }
         noteLines.forEachIndexed { i, line -> c.drawText(line, left, y + 2.8f * u + i * 4.6f * u, np) }
+        if (hasNote) y += hD + gapY
+        val label = m.navLabel
+        if (showNav && label != null) {
+            val b = RectF(left, y, right, y + hE)
+            c.drawRoundRect(b, hE / 2f, hE / 2f, k.fill(if (pressed == NAV) k.pressedFill(pal.accent) else pal.accent))
+            val bp = k.text(4.2f, pal.onAccent, Kit.bold, Paint.Align.CENTER)
+            c.drawText(k.fit(label, bp, b.width() - 6f * u, 0.7f), b.centerX(), k.mid(bp, b.centerY()), bp)
+            hits += Hit(RectF(b.left, b.top - 1.5f * u, b.right, b.bottom + 1.5f * u), NAV)
+        }
     }
 
     /** The same card laid out in a row, for a tall screen where it sits above the map. */

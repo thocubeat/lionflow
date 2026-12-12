@@ -871,12 +871,25 @@ final class AppModel: ObservableObject {
             var stale = true
             if let at = st?.updatedAtMillis { stale = nowMillis() - at > 5 * 60_000 }
             if self.settings.value.wakeOnOpen && stale && st?.moving != true {
-                _ = await self.remote.preWake(minIntervalMs: 10 * 60_000, onAwake: { @Sendable in self.refreshIn(4_000) })
+                _ = await self.remote.preWake(minIntervalMs: 10 * 60_000, onAwake: { @Sendable in self.refreshAfterWake() })
             }
         }
     }
 
     /** Reads the car again after a pause. Safe to call from any thread. */
+    /// The car got the wake-up. It then sends fresh data to the carmaker's server, which can take from a few seconds to
+    /// about a minute: read again after 4, 14, 34 and 74 seconds, until the data is new.
+    nonisolated private func refreshAfterWake() {
+        let sent = nowMillis()
+        Task { @MainActor in
+            for (i, d) in [UInt64(4_000), 10_000, 20_000, 40_000].enumerated() {
+                try? await Task.sleep(nanoseconds: d * 1_000_000)
+                if i > 0 && (self.ui.status?.updatedAtMillis ?? 0) >= sent - 15_000 { break }
+                self.refresh()
+            }
+        }
+    }
+
     nonisolated private func refreshIn(_ millis: UInt64) {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: millis * 1_000_000)
@@ -951,7 +964,7 @@ final class AppModel: ObservableObject {
     func refreshNow() {
         refresh()
         if isDemo || !remote.isSetUp || ui.status?.moving == true { return }
-        Task { _ = await self.remote.preWake(minIntervalMs: 60_000, force: true, onAwake: { @Sendable in self.refreshIn(4_000) }) }
+        Task { _ = await self.remote.preWake(minIntervalMs: 60_000, force: true, onAwake: { @Sendable in self.refreshAfterWake() }) }
     }
 
     /** Warnings from the car: optional, so a failure here never disturbs the refresh. At most every 10 minutes. */

@@ -88,17 +88,23 @@ struct VehicleStatus: Equatable {
         return level
     }
 
+    /// The status shows that the car is charged from a plug: plugged in, charging, or with a charge target (Stellantis
+    /// can report a full or partial charge target even when the car is unplugged). A 48 V mild hybrid never does.
+    static func showsExternalCharging(_ j: JSONObject) -> Bool {
+        let energies = (j.optJSONArray("energies") ?? j.optJSONArray("energy"))?.objects() ?? []
+        let reportedCharging = energies.first { $0.optString("type") == "Electric" }?.obj("extension", "electric", "charging")
+        let rcStatus = reportedCharging?.str("status")
+        let rcType = reportedCharging?.str("type")
+        return reportedCharging?.optBoolean("plugged") == true ||
+            (rcStatus == "InProgress" || rcStatus == "Finished") ||
+            (rcType == "Full" || rcType == "Partial")
+    }
+
     static func parse(_ j: JSONObject, _ maintenance: JSONObject?, mildHybrid: Bool = false, requireChargingEvidence: Bool = false) -> VehicleStatus {
         // "energy" is the older name, still seen from some cars.
         let energies = (j.optJSONArray("energies") ?? j.optJSONArray("energy"))?.objects() ?? []
         let reportedElectric = energies.first { $0.optString("type") == "Electric" }
-        let reportedCharging = reportedElectric?.obj("extension", "electric", "charging")
-        // Stellantis can report a full or partial charge target even when the car is unplugged.
-        let rcStatus = reportedCharging?.str("status")
-        let rcType = reportedCharging?.str("type")
-        let supportsExternalCharging = reportedCharging?.optBoolean("plugged") == true ||
-            (rcStatus == "InProgress" || rcStatus == "Finished") ||
-            (rcType == "Full" || rcType == "Partial")
+        let supportsExternalCharging = showsExternalCharging(j)
         let fuelOnly = mildHybrid || (requireChargingEvidence && !supportsExternalCharging)
         let electric: JSONObject? = fuelOnly ? nil : reportedElectric
         let fuel = energies.first { $0.optString("type") == "Fuel" }

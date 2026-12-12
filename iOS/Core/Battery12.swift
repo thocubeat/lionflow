@@ -11,11 +11,11 @@ enum Battery12 {
     static let lowPercent = 40.0
     private static let key = "battery12.v"
 
-    /// The reading in a status, or nil when the car doesn't share it.
+    /// The reading in a status, or nil when the car doesn't share it (some cars send 0 then: not a reading).
     static func reading(_ raw: JSONObject) -> Double? {
         guard let b = raw.optJSONObject("battery"), b.has("voltage"), !b.isNull("voltage") else { return nil }
         let v = b.optDouble("voltage")
-        return v.isNaN ? nil : v
+        return v.isNaN || v < 5 ? nil : v
     }
 
     static func label(_ v: Double) -> String { v > 30 ? "\(v.roundToInt) %" : Fmt.fixed(v, 1) + " V" }

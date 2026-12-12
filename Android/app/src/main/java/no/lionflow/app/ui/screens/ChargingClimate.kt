@@ -266,7 +266,8 @@ private fun daysLabel(days: List<String>): String {
         set == setOf("Mon", "Tue", "Wed", "Thu", "Fri") -> "Weekdays"
         set == setOf("Sat", "Sun") -> "Weekends"
         set.isEmpty() -> "Once"
-        else -> all.filter { it in set }.joinToString(", ")
+        // Each day on its own: a list joined with commas isn't found as one text in the translations.
+        else -> all.filter { it in set }.joinToString(", ") { no.lionflow.app.ui.l10n.L10n.tr(it) }
     }
 }
 

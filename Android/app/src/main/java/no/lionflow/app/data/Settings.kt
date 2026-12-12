@@ -181,6 +181,10 @@ class SettingsStore internal constructor(private val p: SharedPreferences, priva
         p.edit { putString("mildHybridOverride_$vin", enabled?.toString()) }
     }
 
+    /** The car has been seen plugged in or charging (so it is not a 48 V mild hybrid). */
+    fun plugInSeen(vin: String): Boolean = p.getBoolean("plugInSeen_$vin", false)
+    fun setPlugInSeen(vin: String) { p.edit { putBoolean("plugInSeen_$vin", true) } }
+
     fun update(block: (AppSettings) -> AppSettings) {
         val s = withBrandName(block(_state.value))
         p.edit()

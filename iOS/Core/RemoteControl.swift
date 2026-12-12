@@ -500,6 +500,12 @@ final class RemoteControl: @unchecked Sendable {
                 do {
                     return try await self.sendOnce(service, params, tracker, retried: retried)
                 } catch {
+                    // The connection had dropped without the client noticing ("not connected", "connection lost"):
+                    // connect again and send once more.
+                    if !retried, let e = error as? MqttClient.MqttError, e.reasonCode == 32104 || e.reasonCode == 32109 {
+                        self.addLog("\(service): the connection to Peugeot's server had dropped (MQTT code \(e.reasonCode)) · connecting again")
+                        return nil
+                    }
                     let msg = self.describe(error)
                     self.addLog("error: \(msg)")
                     return .failed(msg)

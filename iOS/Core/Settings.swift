@@ -187,6 +187,10 @@ final class SettingsStore {
         p.set(enabled.map { $0 ? "true" : "false" }, forKey: "mildHybridOverride_" + vin)
     }
 
+    /// The car has been seen plugged in or charging (so it is not a 48 V mild hybrid).
+    func plugInSeen(_ vin: String) -> Bool { p.bool(forKey: "plugInSeen_" + vin) }
+    func setPlugInSeen(_ vin: String) { p.set(true, forKey: "plugInSeen_" + vin) }
+
     func nameFor(_ vin: String) -> String? { p.string(forKey: "carName_" + vin).map { Self.brandName($0, Brands.current) } }
 
     /// The name a car gets before anyone names it is "My Peugeot" (the app started as a Peugeot app). On a Citroën,

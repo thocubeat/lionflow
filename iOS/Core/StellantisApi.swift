@@ -255,7 +255,9 @@ final class StellantisApi: @unchecked Sendable {
 
     func parseStatus(_ vehicle: Vehicle, _ status: JSONObject, _ maintenance: JSONObject? = nil) -> VehicleStatus {
         Battery12.note(status)
-        return vehicle.parseStatus(status, maintenance, settings.mildHybridOverride(vehicle.vin))
+        // A "Hybrid" that has been plugged in once is a plug-in hybrid: keep showing its battery when it is unplugged.
+        if !settings.plugInSeen(vehicle.vin) && VehicleStatus.showsExternalCharging(status) { settings.setPlugInSeen(vehicle.vin) }
+        return vehicle.parseStatus(status, maintenance, settings.mildHybridOverride(vehicle.vin), settings.plugInSeen(vehicle.vin))
     }
 
     /** Only where the car is (and which way it points): small and quick, for following the car while it drives. */

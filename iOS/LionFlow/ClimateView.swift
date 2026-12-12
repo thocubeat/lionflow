@@ -10,7 +10,8 @@ private func daysText(_ days: [String]) -> String {
     if set == Set(weekDays.prefix(5)) { return "Monday to Friday" }
     if set == ["Sat", "Sun"] { return "Weekends" }
     if days.isEmpty { return "No days" }
-    return weekDays.filter { set.contains($0) }.joined(separator: ", ")
+    // Each day on its own: a list joined with commas isn't found as one text in the translations.
+    return weekDays.filter { set.contains($0) }.map { tr($0) }.joined(separator: ", ")
 }
 
 struct WeatherIcon: View {
