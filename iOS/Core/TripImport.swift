@@ -99,6 +99,27 @@ enum TripImport {
 
     private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /** A cell written as a date ("12.07.2026 08:15", "2026-07-12", "07/12/2026"), not just a number. */
+    private static func looksLikeDate(_ s: String) -> Bool {
+        s.range(of: #"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}"#, options: .regularExpression) != nil && date(s) != nil
+    }
+
+    /// The file's bytes as text: UTF-8, or UTF-16 (with or without the mark that says so, as spreadsheet programs
+    /// write it), or a one-byte Windows encoding when the bytes aren't UTF-8.
+    static func decode(_ d: Data) -> String {
+        let b = [UInt8](d)
+        if b.count >= 2 && b[0] == 0xFF && b[1] == 0xFE { return String(data: Data(b[2...]), encoding: .utf16LittleEndian) ?? "" }
+        if b.count >= 2 && b[0] == 0xFE && b[1] == 0xFF { return String(data: Data(b[2...]), encoding: .utf16BigEndian) ?? "" }
+        let head = min(b.count, 200)
+        var oddZeros = 0
+        var evenZeros = 0
+        for i in 0..<head where b[i] == 0 { if i % 2 == 1 { oddZeros += 1 } else { evenZeros += 1 } }
+        if oddZeros > head / 5 { return String(data: d, encoding: .utf16LittleEndian) ?? "" }
+        if evenZeros > head / 5 { return String(data: d, encoding: .utf16BigEndian) ?? "" }
+        if let s = String(data: d, encoding: .utf8) { return s }
+        return String(data: d, encoding: .isoLatin1) ?? String(decoding: d, as: UTF8.self)
+    }
+
     private static func parseCsv(_ t: String) throws -> [Row] {
         let rows = lines(t).filter { !trim($0).isEmpty }
         if rows.count < 2 { return [] }
@@ -122,12 +143,26 @@ enum TripImport {
             cols.firstIndex { c in words.contains { c.contains($0) } && !not.contains { c.contains($0) } } ?? -1
         }
         let places = ["km", "mileage", "kilom", "odom", "lieu", "adresse", "address", "posit", "place", "lat", "lon"]
-        let iStart = find(["start", "debut", "départ", "depart", "beginn", "inicio", "partenza", "begin", "dato", "date"], not: places)
-        let iEnd = find(["end", "fin", "arrivee", "arrivée", "ende", "llegada", "arrivo", "slutt"], not: places)
-        let iKm = find(["distance", "km", "kilom", "afstand", "strecke", "lengde"])
-        let iDur = find(["duree", "durée", "duration", "dauer", "duracion", "durata", "varighet", "tid", "time"])
+        // The headings in the official app's languages (Polish, Italian, Portuguese, Dutch, Danish, Finnish … too).
+        var iStart = find(["start", "debut", "départ", "depart", "beginn", "inicio", "partenza", "begin", "dato", "date",
+                           "rozpocz", "począt", "poczat", "inizio", "início", "alka", "aloit", "vertrek"], not: places)
+        var iEnd = find(["end", "fin", "arrivee", "arrivée", "ende", "llegada", "arrivo", "slutt",
+                         "zakoń", "zakon", "koniec", "fim", "eind", "slut", "loppu", "päätty", "paatty", "aankomst"], not: places)
+        let iKm = find(["distance", "km", "kilom", "afstand", "strecke", "lengde", "dystans", "odległ", "odleg"])
+        let iDur = find(["duree", "durée", "duration", "dauer", "duracion", "durata", "varighet", "tid", "time",
+                         "trwan", "kesto", "varighed", "duur", "duração", "duracao"])
         let iKwh = find(["kwh", "energ", "electri"], not: ["/100", "100 km", "100km", "moy", "avg", "average"])
-        let iAvg = find(["/100", "100 km", "100km", "moyen", "average", "durchschn", "media", "snitt"])
+        let iAvg = find(["/100", "100 km", "100km", "moyen", "average", "durchschn", "media", "snitt",
+                         "średn", "sredn", "médi", "gemidd", "gennems", "keskim"])
+        // No heading that says when: the first column whose cells read as dates is the start, the next one the end.
+        if iStart < 0 {
+            let sample = rows.dropFirst().prefix(20).map { split($0, sep) }
+            let dated = cols.indices.filter { i in
+                sample.filter { r in i < r.count && looksLikeDate(r[i]) }.count * 2 > sample.count
+            }
+            iStart = dated.first ?? -1
+            if iEnd < 0 || iEnd == iStart { iEnd = dated.count > 1 ? dated[1] : -1 }
+        }
         if iStart < 0 || iKm < 0 { return [] }
         var out: [Row] = []
         for line in rows.dropFirst() {

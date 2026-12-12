@@ -152,7 +152,7 @@ struct SettingsView: View {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             if let data = try? Data(contentsOf: url) {
-                model.importTripsCsv(String(decoding: data, as: UTF8.self))
+                model.importTripsCsv(TripImport.decode(data))
             } else {
                 model.toastText("Couldn't read that file")
             }

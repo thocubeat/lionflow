@@ -65,12 +65,26 @@ object TripImport {
         if (cols.firstOrNull() == "id" && cols.getOrNull(1) == "start") return lines.drop(1).mapNotNull { own(split(it, sep)) }
 
         fun find(vararg words: String, not: List<String> = emptyList()) = cols.indexOfFirst { c -> words.any { c.contains(it) } && not.none { c.contains(it) } }
-        val iStart = find("start", "debut", "départ", "depart", "beginn", "inicio", "partenza", "begin", "dato", "date", not = listOf("km", "mileage", "kilom", "odom", "lieu", "adresse", "address", "posit", "place", "lat", "lon"))
-        val iEnd = find("end", "fin", "arrivee", "arrivée", "ende", "llegada", "arrivo", "slutt", not = listOf("km", "mileage", "kilom", "odom", "lieu", "adresse", "address", "posit", "place", "lat", "lon"))
-        val iKm = find("distance", "km", "kilom", "afstand", "strecke", "lengde")
-        val iDur = find("duree", "durée", "duration", "dauer", "duracion", "durata", "varighet", "tid", "time")
+        // The headings in the official app's languages (Polish, Italian, Portuguese, Dutch, Danish, Finnish … too).
+        var iStart = find("start", "debut", "départ", "depart", "beginn", "inicio", "partenza", "begin", "dato", "date",
+            "rozpocz", "począt", "poczat", "inizio", "início", "alka", "aloit", "vertrek",
+            not = listOf("km", "mileage", "kilom", "odom", "lieu", "adresse", "address", "posit", "place", "lat", "lon"))
+        var iEnd = find("end", "fin", "arrivee", "arrivée", "ende", "llegada", "arrivo", "slutt",
+            "zakoń", "zakon", "koniec", "fim", "eind", "slut", "loppu", "päätty", "paatty", "aankomst",
+            not = listOf("km", "mileage", "kilom", "odom", "lieu", "adresse", "address", "posit", "place", "lat", "lon"))
+        val iKm = find("distance", "km", "kilom", "afstand", "strecke", "lengde", "dystans", "odległ", "odleg")
+        val iDur = find("duree", "durée", "duration", "dauer", "duracion", "durata", "varighet", "tid", "time",
+            "trwan", "kesto", "varighed", "duur", "duração", "duracao")
         val iKwh = find("kwh", "energ", "electri", not = listOf("/100", "100 km", "100km", "moy", "avg", "average"))
-        val iAvg = find("/100", "100 km", "100km", "moyen", "average", "durchschn", "media", "snitt")
+        val iAvg = find("/100", "100 km", "100km", "moyen", "average", "durchschn", "media", "snitt",
+            "średn", "sredn", "médi", "gemidd", "gennems", "keskim")
+        // No heading that says when: the first column whose cells read as dates is the start, the next one the end.
+        if (iStart < 0) {
+            val sample = lines.drop(1).take(20).map { split(it, sep) }
+            val dated = cols.indices.filter { i -> sample.count { r -> r.getOrNull(i)?.let { looksLikeDate(it) } == true } * 2 > sample.size }
+            iStart = dated.getOrElse(0) { -1 }
+            if (iEnd < 0 || iEnd == iStart) iEnd = dated.getOrElse(1) { -1 }
+        }
         if (iStart < 0 || iKm < 0) return emptyList()
         val out = ArrayList<Row>()
         for (line in lines.drop(1)) {
@@ -118,6 +132,26 @@ object TripImport {
     }
 
     private fun norm(s: String) = s.trim().trim('"').lowercase(Locale.ROOT)
+
+    /** A cell written as a date ("12.07.2026 08:15", "2026-07-12", "07/12/2026"), not just a number. */
+    private fun looksLikeDate(s: String) = Regex("\\d{1,4}[-./]\\d{1,2}[-./]\\d{1,4}").containsMatchIn(s) && date(s) != null
+
+    /**
+     * The file's bytes as text: UTF-8, or UTF-16 (with or without the mark that says so, as spreadsheet programs
+     * write it), or a one-byte Windows encoding when the bytes aren't UTF-8.
+     */
+    fun decode(b: ByteArray): String {
+        fun at(i: Int) = b[i].toInt() and 0xFF
+        if (b.size >= 2 && at(0) == 0xFF && at(1) == 0xFE) return String(b, 2, b.size - 2, Charsets.UTF_16LE)
+        if (b.size >= 2 && at(0) == 0xFE && at(1) == 0xFF) return String(b, 2, b.size - 2, Charsets.UTF_16BE)
+        val head = minOf(b.size, 200)
+        var oddZeros = 0; var evenZeros = 0
+        for (i in 0 until head) if (b[i].toInt() == 0) { if (i % 2 == 1) oddZeros++ else evenZeros++ }
+        if (oddZeros > head / 5) return String(b, Charsets.UTF_16LE)
+        if (evenZeros > head / 5) return String(b, Charsets.UTF_16BE)
+        val utf8 = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+        return try { utf8.decode(java.nio.ByteBuffer.wrap(b)).toString() } catch (_: java.nio.charset.CharacterCodingException) { String(b, Charsets.ISO_8859_1) }
+    }
 
     /** "12,5" / "12.5" / "12.5 km" → 12.5 */
     private fun num(s: String?): Double? = s?.replace(Regex("[^0-9,.\\-]"), "")?.let {

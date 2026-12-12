@@ -79,7 +79,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
     val restorer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) askRestore = uri }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val text = try { ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } } catch (_: Exception) { null }
+            val text = try { ctx.contentResolver.openInputStream(uri)?.use { no.lionflow.app.model.TripImport.decode(it.readBytes()) } } catch (_: Exception) { null }
             if (text != null) vm.importTripsCsv(text)
         }
     }
