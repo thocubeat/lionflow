@@ -221,7 +221,7 @@ class RemoteControl(private val api: StellantisApi, private val secure: SecureSt
         val meaning = when (code) {
             "400" -> "The car refused the command"
             "not_compatible" -> "Your car or subscription doesn't support this command"
-            "502" -> "The car is still busy with another request — try again in a moment"
+            "502" -> "The car is still handling an earlier request, which waits at Peugeot until the car wakes up. Wait a few minutes before trying again"
             "300" -> "The car didn't answer in time — it may have poor coverage"
             "500" -> "Peugeot's remote-control server reported an internal error"
             "422" -> "Privacy mode is on in the car, so remote commands are blocked"
@@ -331,6 +331,13 @@ class RemoteControl(private val api: StellantisApi, private val secure: SecureSt
                     outcome = CommandResult.Delivered
                     break
                 }
+                if (code == null) {
+                    // Our wait ran out, but the request stays queued at Peugeot and often reaches the car once it wakes.
+                    // Keep listening for a while, so a late answer still shows up (via tracker.onFinal).
+                    scope.launch { delay(3 * 60_000); finals.remove(correlation); services.remove(correlation); reasons.remove(correlation) }
+                    outcome = CommandResult.Failed("No answer from the car yet. The request is still waiting at Peugeot and may go through when the car wakes up")
+                    break
+                }
                 finals.remove(correlation)
                 services.remove(correlation)
                 val reason = reasons.remove(correlation)
@@ -348,10 +355,11 @@ class RemoteControl(private val api: StellantisApi, private val secure: SecureSt
                     delay(8_000)
                     continue
                 }
-                if (code == "502" && attempt == 1) {
-                    // The car was still busy with an earlier request: wait a little and send once more.
+                if (code == "502" && attempt <= 2) {
+                    // The car was still busy with an earlier request (often one still queued while the car wakes):
+                    // wait a little and send again, a bit longer the second time.
                     tracker.onProgress("Car was busy — trying again…")
-                    delay(6_000)
+                    delay(if (attempt == 1) 6_000 else 20_000)
                     continue
                 }
                 outcome = when (code) {

@@ -321,7 +321,7 @@ final class RemoteControl: @unchecked Sendable {
         switch code {
         case "400": meaning = "The car refused the command"
         case "not_compatible": meaning = "Your car or subscription doesn't support this command"
-        case "502": meaning = "The car is still busy with another request — try again in a moment"
+        case "502": meaning = "The car is still handling an earlier request, which waits at Peugeot until the car wakes up. Wait a few minutes before trying again"
         case "300": meaning = "The car didn't answer in time — it may have poor coverage"
         case "500": meaning = "Peugeot's remote-control server reported an internal error"
         case "422": meaning = "Privacy mode is on in the car, so remote commands are blocked"
@@ -450,6 +450,18 @@ final class RemoteControl: @unchecked Sendable {
                 }
                 return .delivered
             }
+            if code == nil {
+                // Our wait ran out, but the request stays queued at Peugeot and often reaches the car once it wakes.
+                // Keep listening for a while, so a late answer still shows up (via tracker.onFinal).
+                DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(180)) { [weak self] in
+                    self?.locked {
+                        self?.finals[correlation] = nil
+                        self?.services[correlation] = nil
+                        self?.reasons[correlation] = nil
+                    }
+                }
+                return .failed("No answer from the car yet. The request is still waiting at Peugeot and may go through when the car wakes up")
+            }
             let (reason, pReason): (String?, String?) = locked {
                 finals[correlation] = nil
                 services[correlation] = nil
@@ -468,10 +480,11 @@ final class RemoteControl: @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: 8_000_000_000)
                 continue
             }
-            if code == "502" && attempt == 1 {
-                // The car was still busy with an earlier request: wait a little and send once more.
+            if code == "502" && attempt <= 2 {
+                // The car was still busy with an earlier request (often one still queued while the car wakes):
+                // wait a little and send again, a bit longer the second time.
                 tracker.onProgress("Car was busy — trying again…")
-                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                try? await Task.sleep(nanoseconds: attempt == 1 ? 6_000_000_000 : 20_000_000_000)
                 continue
             }
             guard let answered = code else { return .failed("No answer from the car yet — it may be asleep or out of coverage") }
