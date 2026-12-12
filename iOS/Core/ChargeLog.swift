@@ -8,6 +8,11 @@ struct ChargePlace: Equatable {
     var lat: Double?
     var lon: Double?
     var price: Double       // per kWh, 0 = free
+    /** A cheaper price per kWh in some hours of the day (a night rate), or nil when the price is the same all day. */
+    var offPrice: Double? = nil
+    /** The cheaper hours: from and to, in minutes after midnight (may go past midnight: 23:00 to 06:00). */
+    var offFrom = 23 * 60
+    var offTo = 6 * 60
 
     func toJson() -> JSONObject {
         let j = JSONObject()
@@ -17,13 +22,28 @@ struct ChargePlace: Equatable {
         j.put("lat", lat.map { JSONValue.double($0) } ?? JSONValue.null)
         j.put("lon", lon.map { JSONValue.double($0) } ?? JSONValue.null)
         j.put("price", price)
+        if let off = offPrice {
+            j.put("offPrice", off)
+            j.put("offFrom", offFrom)
+            j.put("offTo", offTo)
+        }
         return j
+    }
+
+    /// The price per kWh of a session from `start` to `end`: with cheaper hours, the two prices mixed by how much of
+    /// the session fell in them (the car is taken to charge at an even pace).
+    func priceFor(_ start: Int64, _ end: Int64) -> Double {
+        guard let off = offPrice else { return price }
+        let share = ChargeLog.offPeakShare(start, end, offFrom, offTo)
+        return share * off + (1 - share) * price
     }
 
     static func fromJson(_ j: JSONObject) -> ChargePlace {
         ChargePlace(id: j.optString("id"), name: j.optString("name"), address: j.optString("address"),
                     lat: j.isNull("lat") ? nil : j.optDouble("lat"), lon: j.isNull("lon") ? nil : j.optDouble("lon"),
-                    price: j.optDouble("price", 0.0))
+                    price: j.optDouble("price", 0.0),
+                    offPrice: j.has("offPrice") && !j.isNull("offPrice") ? j.num("offPrice") : nil,
+                    offFrom: j.optInt("offFrom", 23 * 60), offTo: j.optInt("offTo", 6 * 60))
     }
 }
 
@@ -307,17 +327,17 @@ enum ChargeLog {
     private static func place(_ s: ChargeSession, _ cfg: PlacesConfig) -> PlaceMatch {
         // Set by hand on the session: Home, one of the known chargers, or "somewhere else".
         if let id = s.placeId {
-            if id == "home", let h = cfg.home { return PlaceMatch(kind: "home", label: "Home", price: h.price) }
+            if id == "home", let h = cfg.home { return PlaceMatch(kind: "home", label: "Home", price: h.priceFor(s.start, s.end)) }
             if id == "public" { return away(s, cfg) }
             if let kn = cfg.known.first(where: { $0.id == id }) {
-                return PlaceMatch(kind: "known", label: kn.name.allSatisfy({ $0.isWhitespace }) ? "Known charger" : kn.name, price: kn.price)
+                return PlaceMatch(kind: "known", label: kn.name.allSatisfy({ $0.isWhitespace }) ? "Known charger" : kn.name, price: kn.priceFor(s.start, s.end))
             }
         }
         if let lat = s.lat, let lon = s.lon {
-            if let h = cfg.home, let hla = h.lat, let hlo = h.lon, distanceM(lat, lon, hla, hlo) <= 50 { return PlaceMatch(kind: "home", label: "Home", price: h.price) }
+            if let h = cfg.home, let hla = h.lat, let hlo = h.lon, distanceM(lat, lon, hla, hlo) <= 50 { return PlaceMatch(kind: "home", label: "Home", price: h.priceFor(s.start, s.end)) }
             for kn in cfg.known {
                 if let kla = kn.lat, let klo = kn.lon, distanceM(lat, lon, kla, klo) <= 75 {
-                    return PlaceMatch(kind: "known", label: kn.name.allSatisfy({ $0.isWhitespace }) ? "Known charger" : kn.name, price: kn.price)
+                    return PlaceMatch(kind: "known", label: kn.name.allSatisfy({ $0.isWhitespace }) ? "Known charger" : kn.name, price: kn.priceFor(s.start, s.end))
                 }
             }
         }
@@ -330,6 +350,31 @@ enum ChargeLog {
         let estimate = dc ? cfg.publicDcPrice : cfg.publicAcPrice
         let label = s.source ?? s.address ?? (s.lat == nil ? "Unknown place" : "Away")
         return PlaceMatch(kind: s.lat == nil ? "unknown" : "public", label: label, price: estimate > 0 ? estimate : nil)
+    }
+
+    /// How much of `start`..`end` falls in the daily hours `fromMin`..`toMin` (minutes after midnight, the phone's
+    /// time; the hours may go past midnight), from 0 to 1. Looked at in 5-minute steps.
+    static func offPeakShare(_ start: Int64, _ end: Int64, _ fromMin: Int, _ toMin: Int, _ zone: TimeZone = .current) -> Double {
+        if fromMin == toMin { return 0 }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        func inside(_ t: Int64) -> Bool {
+            let p = cal.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: Double(t) / 1000))
+            let m = (p.hour ?? 0) * 60 + (p.minute ?? 0)
+            return fromMin < toMin ? (m >= fromMin && m < toMin) : (m >= fromMin || m < toMin)
+        }
+        if end <= start { return inside(start) ? 1 : 0 }
+        let step = max(Int64(5 * 60_000), (end - start) / 5000)
+        var n = 0
+        var hit = 0
+        var t = start + step / 2
+        while t < end {
+            n += 1
+            if inside(t) { hit += 1 }
+            t += step
+        }
+        if n == 0 { return inside(start + (end - start) / 2) ? 1 : 0 }
+        return Double(hit) / Double(n)
     }
 
     /** Sets where a session was and its price by hand (`placeId` or `price` nil: worked out as usual). */

@@ -500,7 +500,7 @@ private struct SessionSheet: View {
                         Spacer()
                         Plain("\(pct(sess.endPct)) %").font(LfType.small).foregroundColor(c.text)
                     }
-                    if let p = m.price, p > 0 { Plain("\(JSONValue.javaDouble(p)) \(cfg.currency)/kWh").font(LfType.tiny).foregroundColor(c.muted) }
+                    if let p = m.price, p > 0 { Plain(Fmt.fixed(p, 2) + " \(cfg.currency)/kWh").font(LfType.tiny).foregroundColor(c.muted) }
                 }
                 .padding(18)
                 .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(c.card))
@@ -901,6 +901,11 @@ private struct PlaceEditor: View {
     @State private var name = ""
     @State private var address = ""
     @State private var cost = ""
+    // Cheaper hours (a night rate): their price, and from when to when.
+    @State private var offOn = false
+    @State private var offCost = ""
+    @State private var offFrom = Date()
+    @State private var offTo = Date()
     @State private var lat: Double?
     @State private var lon: Double?
     @State private var status: String?
@@ -911,6 +916,15 @@ private struct PlaceEditor: View {
 
     private var isHome: Bool { place.id == "home" }
 
+    private static func clock(_ minutes: Int) -> Date {
+        Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+    }
+
+    private static func minutes(_ d: Date) -> Int {
+        let p = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return (p.hour ?? 0) * 60 + (p.minute ?? 0)
+    }
+
     private func store(_ la: Double?, _ lo: Double?) {
         var cfg = ChargeLog.places
         var np = place
@@ -920,6 +934,9 @@ private struct PlaceEditor: View {
         np.lat = la
         np.lon = lo
         np.price = price(cost)
+        np.offPrice = offOn ? price(offCost) : nil
+        np.offFrom = Self.minutes(offFrom)
+        np.offTo = Self.minutes(offTo)
         if isHome { cfg.home = np } else { cfg.known = Array((cfg.known.filter { $0.id != place.id } + [np]).prefix(5)) }
         ChargeLog.savePlaces(cfg)
         onClose()
@@ -985,6 +1002,30 @@ private struct PlaceEditor: View {
                         let clean = onlyPrice(v)
                         if clean != v { cost = clean }
                     }
+                HStack {
+                    T("Cheaper hours (night rate)").font(LfType.body).foregroundColor(c.text)
+                    Spacer()
+                    LfToggle(on: offOn, label: "Cheaper hours (night rate)") { offOn = $0 }
+                }
+                if offOn {
+                    LfField(label: "Price per kWh in those hours", text: $offCost, keyboard: .decimalPad)
+                        .onChange(of: offCost) { v in
+                            let clean = onlyPrice(v)
+                            if clean != v { offCost = clean }
+                        }
+                    HStack(spacing: 8) {
+                        T("From").font(LfType.small).foregroundColor(c.muted)
+                        DatePicker("", selection: $offFrom, displayedComponents: .hourAndMinute)
+                            .labelsHidden()
+                            .environment(\.locale, Locale(identifier: TimeFmt.use24 ? "en_GB" : "en_US"))
+                        T("to").font(LfType.small).foregroundColor(c.muted)
+                        DatePicker("", selection: $offTo, displayedComponents: .hourAndMinute)
+                            .labelsHidden()
+                            .environment(\.locale, Locale(identifier: TimeFmt.use24 ? "en_GB" : "en_US"))
+                    }
+                    T("A session that runs into these hours is priced by how much of it fell in them.")
+                        .font(LfType.tiny).foregroundColor(c.muted)
+                }
                 T(isHome ? "Sessions within 50 m of this spot count as home." : "Sessions within 75 m of this spot use this charger's price.")
                     .font(LfType.tiny).foregroundColor(c.muted)
                 if let status = status { T(status).font(LfType.tiny).foregroundColor(c.text2) }
@@ -1012,6 +1053,10 @@ private struct PlaceEditor: View {
             filledIn = place.address
             address = place.address
             cost = place.price > 0 ? JSONValue.javaDouble(place.price) : ""
+            offOn = place.offPrice != nil
+            offCost = (place.offPrice ?? 0) > 0 ? JSONValue.javaDouble(place.offPrice ?? 0) : ""
+            offFrom = Self.clock(place.offFrom)
+            offTo = Self.clock(place.offTo)
             lat = place.lat
             lon = place.lon
         }

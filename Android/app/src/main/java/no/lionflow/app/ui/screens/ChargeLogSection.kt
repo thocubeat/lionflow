@@ -228,7 +228,7 @@ private fun SessionDialog(shown: ChargeSession, cfg: PlacesConfig, s: AppSetting
                     Spacer(Modifier.weight(1f))
                     Text("${sess.endPct.toInt()} %", style = Type.small, color = c.text)
                 }
-                if (m.price != null && m.price > 0) Text("${m.price} ${cfg.currency}/kWh", style = Type.tiny, color = c.muted)
+                if (m.price != null && m.price > 0) Text(String.format(Locale.US, "%.2f", m.price) + " ${cfg.currency}/kWh", style = Type.tiny, color = c.muted)
             }
 
             // Stat grid
@@ -501,6 +501,12 @@ private fun PlaceEditor(p: ChargePlace, ui: UiState, onClose: () -> Unit) {
     var name by remember { mutableStateOf(p.name) }
     var address by remember { mutableStateOf(p.address) }
     var price by remember { mutableStateOf(if (p.price > 0) p.price.toString() else "") }
+    // Cheaper hours (a night rate): their price, and from when to when.
+    var offOn by remember { mutableStateOf(p.offPrice != null) }
+    var offPrice by remember { mutableStateOf(p.offPrice?.let { if (it > 0) it.toString() else "" } ?: "") }
+    var offFrom by remember { mutableStateOf(p.offFrom) }
+    var offTo by remember { mutableStateOf(p.offTo) }
+    var pickClock by remember { mutableStateOf<String?>(null) }
     var lat by remember { mutableStateOf(p.lat) }
     var lon by remember { mutableStateOf(p.lon) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -511,7 +517,8 @@ private fun PlaceEditor(p: ChargePlace, ui: UiState, onClose: () -> Unit) {
     fun store(la: Double?, lo: Double?) {
         val cfg = ChargeLog.places.value
         val np = p.copy(name = if (isHome) "Home" else name.trim().ifBlank { "Charger" }, address = address.trim(), lat = la, lon = lo,
-            price = price.replace(',', '.').toDoubleOrNull() ?: 0.0)
+            price = price.replace(',', '.').toDoubleOrNull() ?: 0.0,
+            offPrice = if (offOn) offPrice.replace(',', '.').toDoubleOrNull() ?: 0.0 else null, offFrom = offFrom, offTo = offTo)
         ChargeLog.savePlaces(if (isHome) cfg.copy(home = np) else cfg.copy(known = (cfg.known.filter { it.id != p.id } + np).take(5)))
         onClose()
     }
@@ -530,6 +537,24 @@ private fun PlaceEditor(p: ChargePlace, ui: UiState, onClose: () -> Unit) {
                     }.padding(vertical = 4.dp))
                 OutlinedTextField(modifier = Modifier.fillMaxWidth(), value = price, onValueChange = { price = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(6) }, singleLine = true, colors = colors,
                     label = { Text("Price per kWh (empty = free)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                Row(Modifier.fillMaxWidth().clickable { offOn = !offOn }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cheaper hours (night rate)", style = Type.body, color = c.text, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = offOn, onCheckedChange = { offOn = it }, colors = androidx.compose.material3.SwitchDefaults.colors(
+                        checkedThumbColor = c.onAccent, checkedTrackColor = c.accent, uncheckedThumbColor = c.muted, uncheckedTrackColor = c.raised, uncheckedBorderColor = c.line2))
+                }
+                if (offOn) {
+                    OutlinedTextField(modifier = Modifier.fillMaxWidth(), value = offPrice, onValueChange = { offPrice = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(6) }, singleLine = true, colors = colors,
+                        label = { Text("Price per kWh in those hours") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("From", style = Type.small, color = c.muted)
+                        androidx.compose.material3.Text(no.lionflow.app.ui.l10n.TimeFmt.hm(offFrom / 60, offFrom % 60), style = Type.label, color = c.accentInk,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.raised).clickable { pickClock = "from" }.padding(horizontal = 12.dp, vertical = 8.dp))
+                        Text("to", style = Type.small, color = c.muted)
+                        androidx.compose.material3.Text(no.lionflow.app.ui.l10n.TimeFmt.hm(offTo / 60, offTo % 60), style = Type.label, color = c.accentInk,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.raised).clickable { pickClock = "to" }.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                    Text("A session that runs into these hours is priced by how much of it fell in them.", style = Type.tiny, color = c.muted)
+                }
                 Text(if (isHome) "Sessions within 50 m of this spot count as home." else "Sessions within 75 m of this spot use this charger's price.", style = Type.tiny, color = c.muted)
                 status?.let { Text(it, style = Type.tiny, color = c.text2) }
             }
@@ -558,6 +583,12 @@ private fun PlaceEditor(p: ChargePlace, ui: UiState, onClose: () -> Unit) {
             }
         },
     )
+    pickClock?.let { which ->
+        ClockDialog(if (which == "from") "Cheaper from" else "Cheaper until", if (which == "from") offFrom else offTo, onClose = { pickClock = null }) { m ->
+            if (which == "from") offFrom = m else offTo = m
+            pickClock = null
+        }
+    }
 }
 
 @Composable

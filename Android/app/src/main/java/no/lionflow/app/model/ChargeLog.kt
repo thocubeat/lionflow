@@ -28,15 +28,33 @@ data class ChargePlace(
     val lat: Double?,
     val lon: Double?,
     val price: Double,       // per kWh, 0 = free
+    /** A cheaper price per kWh in some hours of the day (a night rate), or null when the price is the same all day. */
+    val offPrice: Double? = null,
+    /** The cheaper hours: from and to, in minutes after midnight (may go past midnight: 23:00 to 06:00). */
+    val offFrom: Int = 23 * 60,
+    val offTo: Int = 6 * 60,
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("address", address)
         .put("lat", lat ?: JSONObject.NULL).put("lon", lon ?: JSONObject.NULL).put("price", price)
+        .apply { offPrice?.let { put("offPrice", it).put("offFrom", offFrom).put("offTo", offTo) } }
+
+    /**
+     * The price per kWh of a session from [start] to [end]: with cheaper hours, the two prices mixed by how much of
+     * the session fell in them (the car is taken to charge at an even pace).
+     */
+    fun priceFor(start: Long, end: Long): Double {
+        val off = offPrice ?: return price
+        val share = ChargeLog.offPeakShare(start, end, offFrom, offTo)
+        return share * off + (1 - share) * price
+    }
 
     companion object {
         fun fromJson(j: JSONObject) = ChargePlace(
             j.optString("id"), j.optString("name"), j.optString("address"),
             if (j.isNull("lat")) null else j.optDouble("lat"), if (j.isNull("lon")) null else j.optDouble("lon"),
             j.optDouble("price", 0.0),
+            offPrice = if (j.has("offPrice") && !j.isNull("offPrice")) j.optDouble("offPrice").takeIf { !it.isNaN() } else null,
+            offFrom = j.optInt("offFrom", 23 * 60), offTo = j.optInt("offTo", 6 * 60),
         )
     }
 }
@@ -271,14 +289,14 @@ object ChargeLog {
         // Set by hand on the session: Home, one of the known chargers, or "somewhere else".
         when (val id = s.placeId) {
             null -> {}
-            "home" -> cfg.home?.let { h -> return PlaceMatch("home", "Home", h.price) }
+            "home" -> cfg.home?.let { h -> return PlaceMatch("home", "Home", h.priceFor(s.start, s.end)) }
             "public" -> return away(s, cfg)
-            else -> cfg.known.firstOrNull { it.id == id }?.let { k -> return PlaceMatch("known", k.name.ifBlank { "Known charger" }, k.price) }
+            else -> cfg.known.firstOrNull { it.id == id }?.let { k -> return PlaceMatch("known", k.name.ifBlank { "Known charger" }, k.priceFor(s.start, s.end)) }
         }
         val lat = s.lat; val lon = s.lon
         if (lat != null && lon != null) {
-            cfg.home?.let { h -> if (h.lat != null && h.lon != null && distanceM(lat, lon, h.lat, h.lon) <= 50) return PlaceMatch("home", "Home", h.price) }
-            cfg.known.forEach { k -> if (k.lat != null && k.lon != null && distanceM(lat, lon, k.lat, k.lon) <= 75) return PlaceMatch("known", k.name.ifBlank { "Known charger" }, k.price) }
+            cfg.home?.let { h -> if (h.lat != null && h.lon != null && distanceM(lat, lon, h.lat, h.lon) <= 50) return PlaceMatch("home", "Home", h.priceFor(s.start, s.end)) }
+            cfg.known.forEach { k -> if (k.lat != null && k.lon != null && distanceM(lat, lon, k.lat, k.lon) <= 75) return PlaceMatch("known", k.name.ifBlank { "Known charger" }, k.priceFor(s.start, s.end)) }
         }
         return away(s, cfg)
     }
@@ -289,6 +307,27 @@ object ChargeLog {
         val price = (if (dc) cfg.publicDcPrice else cfg.publicAcPrice).takeIf { it > 0 }
         val label = s.source ?: s.address ?: if (s.lat == null) "Unknown place" else "Away"
         return PlaceMatch(if (s.lat == null) "unknown" else "public", label, price)
+    }
+
+    /**
+     * How much of [start]..[end] falls in the daily hours [fromMin]..[toMin] (minutes after midnight, the phone's
+     * time; the hours may go past midnight), from 0 to 1. Looked at in 5-minute steps.
+     */
+    fun offPeakShare(start: Long, end: Long, fromMin: Int, toMin: Int, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Double {
+        if (fromMin == toMin) return 0.0
+        val cal = java.util.Calendar.getInstance(zone)
+        fun inside(t: Long): Boolean {
+            cal.timeInMillis = t
+            val m = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+            return if (fromMin < toMin) m in fromMin until toMin else m >= fromMin || m < toMin
+        }
+        if (end <= start) return if (inside(start)) 1.0 else 0.0
+        val step = maxOf(5 * 60_000L, (end - start) / 5000)
+        var n = 0; var hit = 0
+        var t = start + step / 2
+        while (t < end) { n++; if (inside(t)) hit++; t += step }
+        if (n == 0) return if (inside(start + (end - start) / 2)) 1.0 else 0.0
+        return hit.toDouble() / n
     }
 
     /** Sets where a session was and its price by hand ([placeId] or [price] null: worked out as usual). */
