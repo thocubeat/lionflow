@@ -484,6 +484,8 @@ private struct BatteryEditor: View {
             var kwh = 0.0
             if let v = JSONValue.javaParseDouble(text), v >= 10, v <= 200 { kwh = v }
             model.update { $0.batteryKwh = kwh }
+            // The trips are worked out again with the new size.
+            model.loadTrips()
             onClose()
         }) {
             T("Usable capacity in kWh. Leave empty to use what the car reports. Examples: E-5008 73 kWh, e-208/e-2008 46–51 kWh, plug-in hybrids about 10–12 kWh.")

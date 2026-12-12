@@ -191,6 +191,14 @@ enum ChargePower {
     /// Some cars (early e-208 and Corsa-e) report a battery size and energy left far below the real ones. When the
     /// user has entered the battery size and the car reports clearly less, the user's size wins and the energy left
     /// is worked out from the battery %, so charging power, charged kWh and battery health are not scaled down.
+    /// What the car's own trip energy is multiplied by: the battery size set in Settings over the size the car reports,
+    /// when the car reports clearly less (the same rule as for the status), else 1.
+    static func tripEnergyScale(_ st: VehicleStatus?) -> Double {
+        guard let own = settings?.value.batteryKwh, own > 0, let st = st, st.energyType != "Fuel",
+              let cap = VehicleStatus.reportedCapacityKwh(st.raw), cap < own * 0.85 else { return 1.0 }
+        return own / cap
+    }
+
     private static func fixCapacity(_ st: VehicleStatus) -> VehicleStatus {
         guard let own = settings?.value.batteryKwh, own > 0, let cap = st.capacityKwh,
               st.energyType != "Fuel", cap < own * 0.85 else { return st }

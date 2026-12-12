@@ -88,6 +88,15 @@ struct VehicleStatus: Equatable {
         return level
     }
 
+    /// The battery size the car itself reports (before any size set in Settings), in kWh.
+    static func reportedCapacityKwh(_ j: JSONObject) -> Double? {
+        let energies = (j.optJSONArray("energies") ?? j.optJSONArray("energy"))?.objects() ?? []
+        let load = energies.first { $0.optString("type") == "Electric" }?.obj("extension", "electric", "battery", "load")
+        guard let c = load?.num("capacity"), c >= 1 else { return nil }
+        let kwh = c / 1000.0
+        return kwh >= 5 && kwh <= 130 ? kwh : nil
+    }
+
     /// The status shows that the car is charged from a plug: plugged in, charging, or with a charge target (Stellantis
     /// can report a full or partial charge target even when the car is unplugged). A 48 V mild hybrid never does.
     static func showsExternalCharging(_ j: JSONObject) -> Bool {

@@ -1351,7 +1351,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (raw.size > res.trips.size) remote.addLog("trips: ${raw.size - res.trips.size} more from the history saved on this phone")
                 val parsed = api.parseTrips(vehicle, raw)
                 val battery = _ui.value.status?.takeIf { it.energyType != "Fuel" }?.let { no.lionflow.app.model.ChargePower.usableKwh(it) }
-                val all = no.lionflow.app.model.TripEnergy.fill(parsed, battery, no.lionflow.app.model.CarTrips.list())
+                val scale = no.lionflow.app.model.ChargePower.tripEnergyScale(_ui.value.status)
+                if (scale != 1.0) remote.addLog("trips: the car's energy figures scaled by ${String.format(Locale.US, "%.2f", scale)} to the battery size in Settings")
+                val all = no.lionflow.app.model.TripEnergy.fill(parsed, battery, no.lionflow.app.model.CarTrips.list(), scale)
                 val fromCar = parsed.count { (it.kwh ?: 0.0) > 0 }
                 val worked = all.count { it.energyEstimated }
                 if (parsed.isNotEmpty()) remote.addLog("trips: energy from the car $fromCar, worked out $worked, missing ${all.size - fromCar - worked}")

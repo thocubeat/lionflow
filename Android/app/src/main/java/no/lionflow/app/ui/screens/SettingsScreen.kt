@@ -416,7 +416,8 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
                 }
             },
-            confirmButton = { TextButton(onClick = { val v = txt.toDoubleOrNull()?.takeIf { it in 10.0..200.0 } ?: 0.0; set { it.copy(batteryKwh = v) }; editBattery = false }) { Text("Save", color = c.accentInk) } },
+            // The trips are worked out again with the new size.
+            confirmButton = { TextButton(onClick = { val v = txt.toDoubleOrNull()?.takeIf { it in 10.0..200.0 } ?: 0.0; set { it.copy(batteryKwh = v) }; editBattery = false; vm.loadTrips() }) { Text("Save", color = c.accentInk) } },
             dismissButton = { TextButton(onClick = { editBattery = false }) { Text("Cancel", color = c.muted) } },
         )
     }

@@ -89,6 +89,13 @@ data class VehicleStatus(
             return level
         }
 
+        /** The battery size the car itself reports (before any size set in Settings), in kWh. */
+        fun reportedCapacityKwh(j: JSONObject): Double? {
+            val energies = (j.optJSONArray("energies") ?: j.optJSONArray("energy"))?.objects().orEmpty()
+            val load = energies.firstOrNull { it.optString("type") == "Electric" }?.obj("extension", "electric", "battery", "load")
+            return load?.num("capacity")?.takeIf { it >= 1 }?.let { it / 1000.0 }?.takeIf { it in 5.0..130.0 }
+        }
+
         /**
          * The status shows that the car is charged from a plug: plugged in, charging, or with a charge target (Stellantis
          * can report a full or partial charge target even when the car is unplugged). A 48 V mild hybrid never does.

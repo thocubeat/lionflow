@@ -170,6 +170,17 @@ object ChargePower {
      * user has entered the battery size and the car reports clearly less, the user's size wins and the energy left
      * is worked out from the battery %, so charging power, charged kWh and battery health are not scaled down.
      */
+    /**
+     * What the car's own trip energy is multiplied by: the battery size set in Settings over the size the car reports,
+     * when the car reports clearly less (the same rule as for the status), else 1.
+     */
+    fun tripEnergyScale(st: VehicleStatus?): Double {
+        val own = settings?.value?.batteryKwh?.takeIf { it > 0 } ?: return 1.0
+        if (st == null || st.energyType == "Fuel") return 1.0
+        val cap = VehicleStatus.reportedCapacityKwh(st.raw) ?: return 1.0
+        return if (cap < own * 0.85) own / cap else 1.0
+    }
+
     private fun fixCapacity(st: VehicleStatus): VehicleStatus {
         val own = settings?.value?.batteryKwh?.takeIf { it > 0 } ?: return st
         val cap = st.capacityKwh ?: return st

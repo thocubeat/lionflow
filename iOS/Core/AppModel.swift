@@ -1550,7 +1550,9 @@ final class AppModel: ObservableObject {
                 if raw.count > res.trips.count { self.remote.addLog("trips: \(raw.count - res.trips.count) more from the history saved on this phone") }
                 let parsed = self.api.parseTrips(vehicle, raw)
                 let battery = self.ui.status.flatMap { $0.energyType == "Fuel" ? nil : ChargePower.usableKwh($0) }
-                let all = TripEnergy.fill(parsed, batteryKwh: battery, logged: CarTrips.list())
+                let scale = ChargePower.tripEnergyScale(self.ui.status)
+                if scale != 1.0 { self.remote.addLog("trips: the car's energy figures scaled by \(String(format: "%.2f", scale)) to the battery size in Settings") }
+                let all = TripEnergy.fill(parsed, batteryKwh: battery, logged: CarTrips.list(), carScale: scale)
                 let fromCar = parsed.filter { ($0.kwh ?? 0) > 0 }.count
                 let worked = all.filter { $0.energyEstimated }.count
                 if !parsed.isEmpty { self.remote.addLog("trips: energy from the car \(fromCar), worked out \(worked), missing \(all.count - fromCar - worked)") }

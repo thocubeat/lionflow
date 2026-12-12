@@ -16,9 +16,12 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.bluetooth.BluetoothManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import no.lionflow.app.LionFlowApp
@@ -44,18 +47,46 @@ class CarBluetoothReceiver : BroadcastReceiver() {
     }
 }
 
-/** Records the phone's GPS position to a file while running. */
+/**
+ * Records the phone's GPS position to a file while running.
+ *
+ * It only records while the phone is connected to the car: the "disconnected" broadcast can be missed (the app paused
+ * by Android, Bluetooth turned off, the phone restarted), so a check every minute also ends the route when the car is
+ * gone, or when the phone hasn't moved for 15 minutes.
+ */
 class RouteService : Service(), LocationListener {
     private var file: File? = null
     private var startMillis = 0L
     private var last: Location? = null
     private var points = 0
+    /** When the last point was taken (or the route started), on the clock that doesn't jump. */
+    private var lastMoveAt = 0L
+    /** Checks in a row that found the car not connected. */
+    private var notConnected = 0
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (file == null) return
+            notConnected = if (carConnected(this@RouteService) == false) notConnected + 1 else 0
+            val idle = SystemClock.elapsedRealtime() - lastMoveAt > IDLE_MS
+            // Two checks in a row, so a short Bluetooth hiccup during a drive doesn't split the route.
+            if (notConnected >= 2 || idle) {
+                finish()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return
+            }
+            handler.postDelayed(this, CHECK_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { finish(); stopSelf(); return START_NOT_STICKY }
-        if (file != null) return START_STICKY
+        if (file != null) return START_NOT_STICKY
+        // Started again by Android after it stopped the app, without a new connection to the car: don't record.
+        if (intent == null) { stopSelf(); return START_NOT_STICKY }
         val n = notification(tr("Recording route"), tr("LionFlow is saving your route while connected to the car"))
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) else startForeground(ID, n)
@@ -65,8 +96,11 @@ class RouteService : Service(), LocationListener {
         if (!hasLocation(this)) { stopSelf(); return START_NOT_STICKY }
         startMillis = System.currentTimeMillis()
         file = File(Routes.dir(this), "rec-$startMillis.part").also { it.writeText("") }
+        lastMoveAt = SystemClock.elapsedRealtime(); notConnected = 0
         listen()
-        return START_STICKY
+        handler.postDelayed(watchdog, CHECK_MS)
+        // Never started again by Android on its own: a new route only starts with a new connection to the car.
+        return START_NOT_STICKY
     }
 
     @SuppressLint("MissingPermission")
@@ -80,6 +114,7 @@ class RouteService : Service(), LocationListener {
         val prev = last
         if (prev != null && prev.distanceTo(loc) < 8f) return
         last = loc
+        lastMoveAt = SystemClock.elapsedRealtime()
         points++
         file?.appendText("${loc.latitude},${loc.longitude},${loc.time}\n")
     }
@@ -91,6 +126,7 @@ class RouteService : Service(), LocationListener {
 
     /** Keeps the route if it's a real drive, under a name that holds start, end and distance. */
     private fun finish() {
+        handler.removeCallbacks(watchdog)
         try { getSystemService(LocationManager::class.java).removeUpdates(this) } catch (_: Exception) {}
         val f = file ?: return
         file = null
@@ -121,6 +157,24 @@ class RouteService : Service(), LocationListener {
         const val CHANNEL = "route_recording"
         const val ID = 41
         const val ACTION_STOP = "no.lionflow.app.ROUTE_STOP"
+        private const val CHECK_MS = 60_000L
+        private const val IDLE_MS = 15 * 60_000L
+
+        /**
+         * Is the phone connected to the car's Bluetooth right now? Null when Android won't say (no permission, or
+         * the hidden isConnected() isn't there): then only the connect and disconnect messages count, as before.
+         */
+        @SuppressLint("MissingPermission")
+        fun carConnected(ctx: Context): Boolean? {
+            val addr = (ctx.applicationContext as? LionFlowApp)?.settings?.value?.routeBtAddr ?: return null
+            if (addr.isEmpty() || !hasBluetooth(ctx)) return null
+            return try {
+                val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter ?: return null
+                if (!adapter.isEnabled) return false
+                val dev = adapter.getRemoteDevice(addr)
+                BluetoothDevice::class.java.getMethod("isConnected").invoke(dev) as? Boolean
+            } catch (_: Exception) { null }
+        }
 
         fun hasLocation(ctx: Context) =
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
