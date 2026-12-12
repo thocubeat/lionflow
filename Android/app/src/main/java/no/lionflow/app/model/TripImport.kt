@@ -187,7 +187,7 @@ object TripImport {
         val t = s.trim().trim('"')
         val m = Regex("^(\\d{1,2})([./-])(\\d{1,2})([./-])(\\d{2})$").find(t) ?: return t
         val (d, a, mo, b, y) = m.destructured
-        return "$d$a$mo$b20$y"
+        return "$d$a$mo${b}20$y"
     }
 
     /** A cell written as a date ("12.07.2026 08:15", "2026-07-12", "07/12/2026"), not just a number. */
