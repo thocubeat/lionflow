@@ -9,6 +9,12 @@ struct ServiceEntry: Equatable {
     var dateMillis: Int64
 }
 
+/** The brand and country a sign-in found no car for. */
+struct NoCar: Equatable {
+    var brand: String
+    var country: String
+}
+
 /** Everything the screens show. One value: a screen never sees half of a change. */
 struct UiState: Equatable {
     var phase = Phase.loading
@@ -19,6 +25,10 @@ struct UiState: Equatable {
     var status: VehicleStatus? = nil
     /** The carmaker has no live status for this car (common on older petrol/diesel cars); trips etc. still work. */
     var statusMissing = false
+    /** The carmaker says "no car" for a car it knew before (a problem on its side): the last data stays on screen. */
+    var carUnreachable = false
+    /** Sign-in found no car for this brand and country: the sign-in page offers another country. */
+    var noCar: NoCar? = nil
     var refreshing = false
     var reloadingVehicles = false
     var lastRefresh: Int64 = 0
@@ -78,8 +88,8 @@ final class AppServices {
     /// new install, even if the settings can't be read (iOS can start the app in the background before that works),
     /// so the sign-in is never wiped by mistake.
     init(defaults: UserDefaults, secrets: SecretBackend, log: KeyValueStore, demo: KeyValueStore, demoLog: KeyValueStore, cacheDir: URL, filesDir: URL,
-         knownInstall: Bool = false) {
-        settings = SettingsStore(defaults)
+         knownInstall: Bool = false, firstCountry: String = "NO") {
+        settings = SettingsStore(defaults, firstCountry: firstCountry)
         // What is in the Keychain outlives the app being deleted: a fresh install starts clean.
         if !knownInstall && settings.firstRun() { SecureStore(secrets).wipeAll() }
         L10n.setPreference(settings.value.language)
@@ -339,8 +349,11 @@ final class AppModel: ObservableObject {
         ChargeLog.setVin(v.vin)
         ChargePower.setVin(v.vin)
         services.statusChanged(nil)
+        unreachableRetry?.cancel()
+        unreachableRetries = 0
         ui.vehicle = v
         ui.status = nil
+        ui.carUnreachable = false
         ui.alerts = []
         ui.photoPath = photo(v.vin)
         refresh()
@@ -546,7 +559,10 @@ final class AppModel: ObservableObject {
                         all = try await self.api.vehicles(checkSelectedBranding: true)
                     } catch let e as ApiException {
                         if !e.noData { throw e }
-                        self.toast("\(Brands.current.display) says no car is available on this account for the country you chose")
+                        // A car that was found before: the carmaker has lost track of it for a while, the country is not the problem.
+                        self.toast(self.ui.vehicle != nil || !self.api.cachedVehicles().isEmpty
+                            ? "Peugeot can't find your car right now. That is on Peugeot's side and usually passes by itself. Your cars stay as they were."
+                            : "\(Brands.current.display) says no car is available on this account for the country you chose")
                         return
                     }
                     if profile != self.api.profile { return }
@@ -587,6 +603,7 @@ final class AppModel: ObservableObject {
             return
         }
         ui.signingIn = true
+        ui.noCar = nil
         Task {
             do {
                 let before = self.api.customerId
@@ -594,7 +611,6 @@ final class AppModel: ObservableObject {
                 do { _ = try await self.api.loadUserInfo() } catch let e as AuthExpiredException { throw e } catch {}
                 // Remote control kept from before the sign-in ended belongs to that account only.
                 if let b = before, let now = self.api.customerId, now != b { self.remote.forget() }
-                let keepRemote = self.remote.isSetUp
                 // Some accounts answer "No vehicle found" (404 / 40400) when the car isn't available to third-party apps: not a failed sign-in.
                 var none = false
                 var all: [Vehicle] = []
@@ -604,37 +620,65 @@ final class AppModel: ObservableObject {
                     if !e.noData { throw e }
                     none = true
                 }
-                let v = self.api.pick(all)
-                let cur = self.settings.activeAccount
-                let accs = self.settings.accounts()
-                let s = self.settings.value
-                let mine = SettingsStore.Account(id: cur, brand: s.brand, country: s.country)
-                self.settings.saveAccounts(accs.contains { $0.id == cur } ? accs.map { $0.id == cur ? mine : $0 } : accs + [mine])
-                if let v = v {
-                    ChargeLog.setVin(v.vin)
-                    ChargePower.setVin(v.vin)
+                // Signing in again to an account that had cars: the carmaker sometimes loses track of them for a while. Keep them.
+                if none {
+                    let kept = self.api.cachedVehicles()
+                    if !kept.isEmpty {
+                        all = kept
+                        none = false
+                        self.remote.addLog("sign-in: Peugeot found no car right now, keeping the cars from before")
+                    }
                 }
-                var next = self.ui
-                next.vehicle = v
-                next.vehicles = all
-                next.signingIn = false
-                next.phase = keepRemote ? .ready : .setupRemote
-                next.photoPath = v.flatMap { self.photo($0.vin) }
-                self.ui = next
-                if keepRemote {
-                    self.remote.addLog("signed in again · remote control kept")
-                    self.onUnlocked()
+                if none {
+                    // No car for this brand and country: stay on the sign-in page, where another country can be tried.
+                    let s = self.settings.value
+                    self.remote.addLog("sign-in: no car for \(s.brand) in \(s.country)")
+                    var next = self.ui
+                    next.signingIn = false
+                    next.noCar = NoCar(brand: s.brand, country: s.country)
+                    self.ui = next
+                    return
                 }
-                if v == nil {
-                    self.toast(none
-                        ? "Signed in, but \(Brands.current.display) says no car is available on this account for the country you chose. If the car shows in \(Brands.current.app), check that the country matches the one in that app. Some newer cars can't be reached by other apps yet."
-                        : "No car found on this account — add it in the MyPeugeot app first")
-                }
+                self.finishSignIn(all)
             } catch {
                 self.ui.signingIn = false
                 self.toast("Sign-in failed — \(Http.describe(error))")
             }
         }
+    }
+
+    /** Signed in, with the account's cars (none when it has none): save the account and open the app. */
+    private func finishSignIn(_ all: [Vehicle], withoutCar: Bool = false) {
+        let keepRemote = remote.isSetUp
+        let v = api.pick(all)
+        let cur = settings.activeAccount
+        let accs = settings.accounts()
+        let s = settings.value
+        let mine = SettingsStore.Account(id: cur, brand: s.brand, country: s.country)
+        settings.saveAccounts(accs.contains { $0.id == cur } ? accs.map { $0.id == cur ? mine : $0 } : accs + [mine])
+        if let v = v {
+            ChargeLog.setVin(v.vin)
+            ChargePower.setVin(v.vin)
+        }
+        var next = ui
+        next.vehicle = v
+        next.vehicles = all
+        next.signingIn = false
+        next.noCar = nil
+        next.phase = keepRemote ? .ready : .setupRemote
+        next.photoPath = v.flatMap { self.photo($0.vin) }
+        ui = next
+        if keepRemote {
+            remote.addLog("signed in again · remote control kept")
+            onUnlocked()
+        }
+        if v == nil && !withoutCar { toast("No car found on this account — add it in the MyPeugeot app first") }
+    }
+
+    /** After "no car for this country": go on into the app anyway (the map and the trip planner work without a car). */
+    func continueWithoutCar() {
+        if ui.noCar == nil || !api.isSignedIn { ui.noCar = nil; return }
+        finishSignIn([], withoutCar: true)
     }
 
     func requestSms() {
@@ -757,6 +801,7 @@ final class AppModel: ObservableObject {
     func signOut() {
         if isDemo { exitDemo(); return }
         remote.forget()
+        for v in api.cachedVehicles() { try? FileManager.default.removeItem(at: lastStatusFile(v.vin)) }
         api.signOut()
         settings.clearPersonal()
         services.statusChanged(nil)
@@ -998,6 +1043,9 @@ final class AppModel: ObservableObject {
                 raw = try await api.status(v)
             } catch let e as ApiException {
                 if !e.noData { throw e }
+                // The carmaker sometimes loses track of a car for a while and answers "no car". For a car that has had
+                // live status, keep showing the last data and try again by itself.
+                if keepLastStatus(v, profile) { return }
                 missing = true
                 remote.addLog("status: the server has no live status for this car (\(e.code))")
                 // No live status for this car: carry on with just what we know (trips, service) so the app is still usable.
@@ -1016,11 +1064,15 @@ final class AppModel: ObservableObject {
             let now = nowMillis()
             settings.lastRefresh = now
             serverRetries = 0
+            unreachableRetries = 0
+            unreachableRetry?.cancel()
+            if !missing { saveLastStatus(selected.vin, raw, maint) }
             services.statusChanged(st)
             var next = ui
             next.vehicle = selected
             next.status = st
             next.statusMissing = missing
+            next.carUnreachable = false
             next.refreshing = false
             next.lastRefresh = now
             next.now = now
@@ -1052,6 +1104,55 @@ final class AppModel: ObservableObject {
                 toast("Couldn't update — \(msg)")
             }
         }
+    }
+
+    private var unreachableRetries = 0
+    private var unreachableRetry: Task<Void, Never>? = nil
+
+    private func lastStatusFile(_ vin: String) -> URL {
+        services.filesDir.appendingPathComponent("last_status_" + vin.filter { $0.isLetter || $0.isNumber } + ".json")
+    }
+
+    /** The last live status the car had, kept on the phone for when the carmaker can't find the car for a while. */
+    private func saveLastStatus(_ vin: String, _ raw: JSONObject, _ maint: JSONObject?) {
+        let text = JSONObject().put("status", raw).put("maint", maint).toString()
+        let url = lastStatusFile(vin)
+        Task.detached(priority: .utility) { try? text.write(to: url, atomically: true, encoding: .utf8) }
+    }
+
+    private func lastStatus(_ v: Vehicle) -> VehicleStatus? {
+        guard let text = try? String(contentsOf: lastStatusFile(v.vin), encoding: .utf8),
+              let j = try? JSONObject(text), let raw = j.optJSONObject("status") else { return nil }
+        return api.parseStatus(v, raw, j.optJSONObject("maint"))
+    }
+
+    /// The carmaker said "no car" for `v`. When the car has had live status (on screen now, or kept on the phone), that
+    /// is a problem on the carmaker's side, not a car without live data: keep the last data with a note, and try again
+    /// by itself (after 2, 4, 8, 16 and 30 minutes). False when there is nothing to keep.
+    private func keepLastStatus(_ v: Vehicle, _ profile: String) -> Bool {
+        let shown = (ui.vehicle?.vin == v.vin && !ui.statusMissing) ? ui.status : nil
+        guard let keep = shown ?? lastStatus(v).map({ withTripFuel($0, ui.trips) }) else { return false }
+        remote.addLog("status: Peugeot can't find the car right now, showing the last data")
+        var next = ui
+        if next.vehicle == nil { next.vehicle = v }
+        next.status = keep
+        next.statusMissing = false
+        next.carUnreachable = true
+        next.refreshing = false
+        next.now = nowMillis()
+        ui = next
+        if ui.trips.isEmpty && !ui.tripsLoading { loadTrips() }
+        unreachableRetry?.cancel()
+        if unreachableRetries < 6 {
+            let wait = UInt64(min(2 << unreachableRetries, 30)) * 60_000
+            unreachableRetries += 1
+            unreachableRetry = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: wait * 1_000_000)
+                guard let self = self, !Task.isCancelled, self.api.profile == profile else { return }
+                self.refresh()
+            }
+        }
+        return true
     }
 
     // MARK: Remote commands

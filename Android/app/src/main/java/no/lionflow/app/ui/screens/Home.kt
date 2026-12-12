@@ -269,11 +269,21 @@ private fun GlassButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     ) { LfIcon(icon, OnPhoto, 24.dp) }
 }
 
-/** Older petrol/diesel cars often have no live status from the carmaker; say so instead of failing. */
+/**
+ * Older petrol/diesel cars often have no live status from the carmaker; say so instead of failing. And when the
+ * carmaker can't find a car it knew a moment ago, say that the data on screen is the last that came.
+ */
 @Composable
 private fun NoStatusCard(ui: UiState) {
-    if (!ui.statusMissing) return
     val c = LocalLf.current
+    if (ui.carUnreachable && !ui.statusMissing) {
+        LfCard(radius = 20.dp, padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
+            Text("Peugeot can't find the car right now", style = Type.label, color = c.text)
+            Text("This is on Peugeot's side and usually passes by itself. LionFlow shows the last data it got and tries again by itself.", style = Type.tiny, color = c.muted)
+        }
+        return
+    }
+    if (!ui.statusMissing) return
     LfCard(radius = 20.dp, padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
         Text("No live status for this car", style = Type.label, color = c.text)
         Text("The carmaker doesn't send live data (battery, doors, position) for this model. Trips, fuel economy and service info still work.", style = Type.tiny, color = c.muted)
@@ -287,7 +297,7 @@ private fun NoStatusCard(ui: UiState) {
 @Composable
 private fun QuietCarCard(vm: AppViewModel, ui: UiState) {
     val st = ui.status ?: return
-    if (vm.isDemo || ui.statusMissing || st.moving) return
+    if (vm.isDemo || ui.statusMissing || ui.carUnreachable || st.moving) return
     val at = st.updatedAtMillis ?: return
     val quietFor = ui.now - at
     // With remote control the app wakes the car on open, so 6 h means it didn't answer; without it, a parked car can be quiet overnight.

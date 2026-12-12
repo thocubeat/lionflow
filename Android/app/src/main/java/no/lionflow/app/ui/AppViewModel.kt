@@ -50,6 +50,9 @@ enum class Tab { Home, Charging, Map, Climate, Service, Trips, Settings, Reports
 
 data class ServiceEntry(val title: String, val note: String, val dateMillis: Long)
 
+/** The brand and country a sign-in found no car for. */
+data class NoCar(val brand: String, val country: String)
+
 data class UiState(
     val phase: Phase = Phase.Loading,
     val tab: Tab = Tab.Home,
@@ -59,6 +62,10 @@ data class UiState(
     val status: VehicleStatus? = null,
     /** The carmaker has no live status for this car (common on older petrol/diesel cars); trips etc. still work. */
     val statusMissing: Boolean = false,
+    /** The carmaker says "no car" for a car it knew before (a problem on its side): the last data stays on screen. */
+    val carUnreachable: Boolean = false,
+    /** Sign-in found no car for this brand and country: the sign-in page offers another country. */
+    val noCar: NoCar? = null,
     val refreshing: Boolean = false,
     val reloadingVehicles: Boolean = false,
     val lastRefresh: Long = 0L,
@@ -247,7 +254,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         no.lionflow.app.model.ChargeLog.setVin(v.vin)
         no.lionflow.app.model.ChargePower.setVin(v.vin)
         no.lionflow.app.widget.WidgetData.clear(getApplication())
-        _ui.update { it.copy(vehicle = v, status = null, alerts = emptyList(), photoPath = settings.photoFor(v.vin)) }
+        unreachableRetry?.cancel(); unreachableRetries = 0
+        _ui.update { it.copy(vehicle = v, status = null, carUnreachable = false, alerts = emptyList(), photoPath = settings.photoFor(v.vin)) }
         refresh()
     }
 
@@ -365,7 +373,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (profile != api.profile) return@withLock
                 val all = try { api.vehicles(checkSelectedBranding = true) } catch (e: no.lionflow.app.api.ApiException) {
                     if (!e.noData) throw e
-                    toast("${no.lionflow.app.model.Brands.current.display} says no car is available on this account for the country you chose")
+                    // A car that was found before: Peugeot has lost track of it for a while, the country is not the problem.
+                    toast(if (_ui.value.vehicle != null || api.cachedVehicles().isNotEmpty())
+                        "Peugeot can't find your car right now. That is on Peugeot's side and usually passes by itself. Your cars stay as they were."
+                    else "${no.lionflow.app.model.Brands.current.display} says no car is available on this account for the country you chose")
                     return@withLock
                 }
                 if (profile != api.profile) return@withLock
@@ -403,35 +414,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
-            _ui.update { it.copy(signingIn = true) }
+            _ui.update { it.copy(signingIn = true, noCar = null) }
             try {
                 val before = api.customerId
                 api.exchangeCode(code)
                 try { api.loadUserInfo() } catch (e: AuthExpiredException) { throw e } catch (_: Exception) {}
                 // Remote control kept from before the sign-in ended belongs to that account only.
                 if (before != null && api.customerId != null && api.customerId != before) remote.forget()
-                val keepRemote = remote.isSetUp
                 // Some accounts answer "No vehicle found" (404 / 40400) when the car isn't available to third-party apps: not a failed sign-in.
                 var none = false
-                val all = try { api.vehicles() } catch (e: no.lionflow.app.api.ApiException) {
+                var all = try { api.vehicles() } catch (e: no.lionflow.app.api.ApiException) {
                     if (!e.noData) throw e
                     none = true; emptyList()
                 }
-                val v = api.pick(all)
-                val cur = settings.activeAccount
-                val accs = settings.accounts()
-                settings.saveAccounts(if (accs.any { it.id == cur }) accs.map { if (it.id == cur) it.copy(brand = settings.value.brand, country = settings.value.country) else it }
-                    else accs + no.lionflow.app.data.SettingsStore.Account(cur, settings.value.brand, settings.value.country))
-                v?.let { no.lionflow.app.model.ChargeLog.setVin(it.vin); no.lionflow.app.model.ChargePower.setVin(it.vin) }
-                _ui.update { it.copy(vehicle = v, vehicles = all, signingIn = false, phase = if (keepRemote) Phase.Ready else Phase.SetupRemote, photoPath = v?.vin?.let { vin -> settings.photoFor(vin) }) }
-                if (keepRemote) { remote.addLog("signed in again · remote control kept"); onUnlocked() }
-                if (v == null) toast(if (none) "Signed in, but ${no.lionflow.app.model.Brands.current.display} says no car is available on this account for the country you chose. If the car shows in ${no.lionflow.app.model.Brands.current.app}, check that the country matches the one in that app. Some newer cars can't be reached by other apps yet."
-                    else "No car found on this account — add it in the MyPeugeot app first")
+                // Signing in again to an account that had cars: Peugeot sometimes loses track of them for a while. Keep them.
+                if (none) api.cachedVehicles().takeIf { it.isNotEmpty() }?.let {
+                    all = it; none = false
+                    remote.addLog("sign-in: Peugeot found no car right now, keeping the cars from before")
+                }
+                if (none) {
+                    // No car for this brand and country: stay on the sign-in page, where another country can be tried.
+                    remote.addLog("sign-in: no car for ${settings.value.brand} in ${settings.value.country}")
+                    _ui.update { it.copy(signingIn = false, noCar = NoCar(settings.value.brand, settings.value.country)) }
+                    return@launch
+                }
+                finishSignIn(all)
             } catch (e: Exception) {
                 _ui.update { it.copy(signingIn = false) }
                 toast("Sign-in failed — ${no.lionflow.app.api.Http.describe(e)}")
             }
         }
+    }
+
+    /** Signed in, with the account's cars (none when it has none): save the account and open the app. */
+    private fun finishSignIn(all: List<Vehicle>, withoutCar: Boolean = false) {
+        val keepRemote = remote.isSetUp
+        val v = api.pick(all)
+        val cur = settings.activeAccount
+        val accs = settings.accounts()
+        settings.saveAccounts(if (accs.any { it.id == cur }) accs.map { if (it.id == cur) it.copy(brand = settings.value.brand, country = settings.value.country) else it }
+            else accs + no.lionflow.app.data.SettingsStore.Account(cur, settings.value.brand, settings.value.country))
+        v?.let { no.lionflow.app.model.ChargeLog.setVin(it.vin); no.lionflow.app.model.ChargePower.setVin(it.vin) }
+        _ui.update { it.copy(vehicle = v, vehicles = all, signingIn = false, noCar = null, phase = if (keepRemote) Phase.Ready else Phase.SetupRemote, photoPath = v?.vin?.let { vin -> settings.photoFor(vin) }) }
+        if (keepRemote) { remote.addLog("signed in again · remote control kept"); onUnlocked() }
+        if (v == null && !withoutCar) toast("No car found on this account — add it in the MyPeugeot app first")
+    }
+
+    /** After "no car for this country": go on into the app anyway (the map and the trip planner work without a car). */
+    fun continueWithoutCar() {
+        if (_ui.value.noCar == null || !api.isSignedIn) { _ui.update { it.copy(noCar = null) }; return }
+        finishSignIn(emptyList(), withoutCar = true)
     }
 
     fun requestSms() {
@@ -533,6 +565,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun signOut() {
         if (isDemo) { exitDemo(); return }
         remote.forget()
+        api.cachedVehicles().forEach { lastStatusFile(it.vin).delete() }
         api.signOut()
         settings.clearPersonal()
         no.lionflow.app.widget.WidgetData.clear(getApplication<Application>())
@@ -723,6 +756,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 var missing = false
                 val raw = try { api.status(v) } catch (e: no.lionflow.app.api.ApiException) {
                     if (!e.noData) throw e
+                    // Peugeot sometimes loses track of a car for a while and answers "no car". For a car that has had
+                    // live status, keep showing the last data and try again by itself.
+                    if (keepLastStatus(v, profile)) return@launch
                     missing = true
                     remote.addLog("status: the server has no live status for this car (${e.code})")
                     // No live status for this car: carry on with just what we know (trips, service) so the app is still usable.
@@ -737,9 +773,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val now = System.currentTimeMillis()
                 settings.lastRefresh = now
                 serverRetries = 0
+                unreachableRetries = 0
+                unreachableRetry?.cancel()
+                if (!missing) saveLastStatus(selected.vin, raw, maint)
                 no.lionflow.app.widget.WidgetData.save(getApplication<Application>(), st)
                 _ui.update {
-                    it.copy(vehicle = selected, status = st, statusMissing = missing, refreshing = false,
+                    it.copy(vehicle = selected, status = st, statusMissing = missing, carUnreachable = false, refreshing = false,
                         lastRefresh = now, now = now, tab = if (Caps.tab(it.tab, st)) it.tab else Tab.Home)
                 }
                 if (_ui.value.trips.isEmpty() && !_ui.value.tripsLoading) loadTrips()
@@ -773,6 +812,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (_ui.value.refreshing && api.profile == profile) _ui.update { it.copy(refreshing = false) }
             }
         }
+    }
+
+    private var unreachableRetries = 0
+    private var unreachableRetry: Job? = null
+
+    private fun lastStatusFile(vin: String) =
+        java.io.File(getApplication<Application>().filesDir, "last_status_" + vin.filter { it.isLetterOrDigit() } + ".json")
+
+    /** The last live status the car had, kept on the phone for when the carmaker can't find the car for a while. */
+    private fun saveLastStatus(vin: String, raw: org.json.JSONObject, maint: org.json.JSONObject?) {
+        val text = try { org.json.JSONObject().put("status", raw).put("maint", maint ?: org.json.JSONObject.NULL).toString() } catch (_: Exception) { return }
+        val f = lastStatusFile(vin)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { try { f.writeText(text) } catch (_: Exception) {} }
+    }
+
+    private fun lastStatus(v: Vehicle): VehicleStatus? = try {
+        lastStatusFile(v.vin).takeIf { it.exists() }?.readText()?.let { org.json.JSONObject(it) }?.let { j ->
+            api.parseStatus(v, j.getJSONObject("status"), j.optJSONObject("maint"))
+        }
+    } catch (_: Exception) { null }
+
+    /**
+     * The carmaker said "no car" for [v]. When the car has had live status (on screen now, or kept on the phone), that
+     * is a problem on the carmaker's side, not a car without live data: keep the last data with a note, and try again
+     * by itself (after 2, 4, 8, 16 and 30 minutes). False when there is nothing to keep.
+     */
+    private fun keepLastStatus(v: Vehicle, profile: String): Boolean {
+        val ui = _ui.value
+        val keep = ui.status?.takeIf { ui.vehicle?.vin == v.vin && !ui.statusMissing } ?: lastStatus(v)?.let { withTripFuel(it, ui.trips) } ?: return false
+        remote.addLog("status: Peugeot can't find the car right now, showing the last data")
+        _ui.update { it.copy(vehicle = it.vehicle ?: v, status = keep, statusMissing = false, carUnreachable = true, refreshing = false, now = System.currentTimeMillis()) }
+        if (ui.trips.isEmpty() && !ui.tripsLoading) loadTrips()
+        unreachableRetry?.cancel()
+        if (unreachableRetries < 6) {
+            val wait = minOf(2L shl unreachableRetries, 30L) * 60_000L
+            unreachableRetries++
+            unreachableRetry = viewModelScope.launch { delay(wait); if (api.profile == profile) refresh() }
+        }
+        return true
     }
 
     // ---------------- remote commands ----------------

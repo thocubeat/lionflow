@@ -364,12 +364,19 @@ struct DemoBanner: View {
     }
 }
 
-/** Older petrol/diesel cars often have no live status from the carmaker; say so instead of failing. */
+/// Older petrol/diesel cars often have no live status from the carmaker; say so instead of failing. And when the
+/// carmaker can't find a car it knew a moment ago, say that the data on screen is the last that came.
 private struct NoStatusCard: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.lf) private var c
     var body: some View {
-        if model.ui.statusMissing {
+        if model.ui.carUnreachable && !model.ui.statusMissing {
+            LfCard(radius: 20, padding: 14) {
+                T("Peugeot can't find the car right now").font(LfType.label).foregroundColor(c.text)
+                T("This is on Peugeot's side and usually passes by itself. LionFlow shows the last data it got and tries again by itself.")
+                    .font(LfType.tiny).foregroundColor(c.muted)
+            }
+        } else if model.ui.statusMissing {
             LfCard(radius: 20, padding: 14) {
                 T("No live status for this car").font(LfType.label).foregroundColor(c.text)
                 T("The carmaker doesn't send live data (battery, doors, position) for this model. Trips, fuel economy and service info still work.")
@@ -390,7 +397,7 @@ private struct QuietCarCard: View {
     var body: some View {
         let ui = model.ui
         Group {
-            if let st = ui.status, let at = st.updatedAtMillis, !model.isDemo, !ui.statusMissing, !st.moving,
+            if let st = ui.status, let at = st.updatedAtMillis, !model.isDemo, !ui.statusMissing, !ui.carUnreachable, !st.moving,
                // With remote control the app wakes the car on open, so 6 h means it didn't answer; without it, a parked car can be quiet overnight.
                ui.now - at >= Int64(model.remoteReady ? 6 : 24) * 3_600_000, settled, hiddenFor != at, !ui.refreshing {
                 LfCard(radius: 20, padding: 14) {

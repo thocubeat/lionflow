@@ -89,9 +89,20 @@ data class AppSettings(
     val tankLiters: Double = 0.0,       // tank size for fill-up litres; 0 = worked out from the fuel gauge
 )
 
+/**
+ * The country the phone is in (from the SIM card, the mobile network, then the language setting): the country picked
+ * at the first sign-in, so most people don't have to change it.
+ */
+internal fun phoneCountry(ctx: Context): String {
+    val tm = try { ctx.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager } catch (_: Exception) { null }
+    val sim = try { tm?.simCountryIso } catch (_: Exception) { null }
+    val net = try { tm?.networkCountryIso } catch (_: Exception) { null }
+    return listOf(sim, net, java.util.Locale.getDefault().country).firstOrNull { it != null && it.length == 2 && it.all { c -> c.isLetter() } }?.uppercase() ?: "NO"
+}
+
 /** Plain (non-secret) preferences, exposed as a StateFlow so the UI updates instantly. */
-class SettingsStore internal constructor(private val p: SharedPreferences) {
-    constructor(context: Context) : this(context.getSharedPreferences("lf_settings", Context.MODE_PRIVATE))
+class SettingsStore internal constructor(private val p: SharedPreferences, private val firstCountry: String = "NO") {
+    constructor(context: Context) : this(context.getSharedPreferences("lf_settings", Context.MODE_PRIVATE), phoneCountry(context))
     private val _state = MutableStateFlow(withBrandName(load()).also { no.lionflow.app.model.Brands.current = no.lionflow.app.model.Brand.of(it.brand) })
     val state: StateFlow<AppSettings> = _state.asStateFlow()
     val value: AppSettings get() = _state.value
@@ -107,7 +118,7 @@ class SettingsStore internal constructor(private val p: SharedPreferences) {
         remoteConfirm = p.getBoolean("remoteConfirm", true),
         remoteBioOnly = p.getBoolean("remoteBio", true),
         rememberMe = p.getBoolean("remember", true),
-        country = p.getString("country", "NO") ?: "NO",
+        country = p.getString("country", null) ?: firstCountry,
         brand = p.getString("brand", "peugeot") ?: "peugeot",
         nobilKey = p.getString("nobil", "") ?: "",
         notifyChargeDone = p.getBoolean("nDone", true),

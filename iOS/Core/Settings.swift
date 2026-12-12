@@ -120,10 +120,13 @@ final class SettingsStore {
     private var state: AppSettings
     var onChange: ((AppSettings) -> Void)?
 
-    init(_ defaults: UserDefaults = .standard) {
+    /// `firstCountry`: the country picked before anything is saved (the app hands in the phone's region).
+    init(_ defaults: UserDefaults = .standard, firstCountry: String = "NO") {
         p = defaults
         let saved = defaults.string(forKey: "settings").flatMap { try? JSONObject($0) }
-        state = Self.withBrandName(saved.map { AppSettings($0) } ?? AppSettings())
+        var fresh = AppSettings()
+        fresh.country = firstCountry
+        state = Self.withBrandName(saved.map { AppSettings($0) } ?? fresh)
         Brands.current = Brand.of(state.brand)
     }
 
