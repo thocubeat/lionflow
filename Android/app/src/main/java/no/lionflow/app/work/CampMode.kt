@@ -80,8 +80,7 @@ object CampMode {
         if (st.moving || st.ignition == "Drive" || st.ignition == "StartUp") {
             stop(app, "car is driving", false); return "Camp mode ended: the car is being driven."
         }
-        // Plug-in hybrids can only pre-heat with at least 50 % battery.
-        val min = if (st.energyType == "Hybrid" && !st.isMildHybrid) maxOf(minPct(app), 50) else minPct(app)
+        val min = minPct(app)
         val pct = st.batteryPct
         if (pct != null && pct <= min) {
             stop(app, "battery ${pct.toInt()} %", true)

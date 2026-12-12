@@ -858,12 +858,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun horn() = runCommand("Horn") { p -> remote.horn(p) }
     fun lights() = runCommand("Flash lights") { p -> remote.lights(p) }
     fun preconditioning(on: Boolean) {
-        val st = _ui.value.status
-        // Plug-in hybrids only pre-heat on the battery, and the car ignores the request below 50 % (as in the official app).
-        if (on && !isDemo && st != null && st.energyType == "Hybrid" && (st.batteryPct ?: 100.0) < 50 && !st.plugged) {
-            toast(no.lionflow.app.ui.l10n.L10n.tr("Plug-in hybrids can only pre-heat with at least 50 % battery. Charge the car first."))
-            return
-        }
+        // No battery limit here: some plug-in hybrids refuse pre-heating below about 50 %, others don't (it works in the
+        // official app at 39 % on some cars). The car decides, and its answer is shown.
         preconditioningSend(on)
     }
 
