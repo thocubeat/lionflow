@@ -127,19 +127,26 @@ enum OsmChargers {
         "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     ]
 
+    /// Asks the servers one after the other until one answers with chargers. A server that refuses, is busy, can't
+    /// be reached or gave up on the search (an answer with a remark and no places) is skipped.
     static func near(_ lat: Double, _ lon: Double, radiusM: Int = 12000, limit: Int = 80, amenity: String = "charging_station") async throws -> [Charger] {
+        var networkOnly = true
         var last: Error? = nil
         for url in endpoints {
             do {
                 return try await query(url, lat, lon, radiusM, limit, amenity)
-            } catch let e as ApiException {
-                last = e
-                if e.code != 429 && e.code < 500 { throw e }
             } catch let e as URLError {
+                if e.code == .cancelled { throw e }
                 last = e
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                networkOnly = false
+                last = error
             }
         }
-        if let e = last, !(e is ApiException) { throw e }
+        // Every try failed because there was no connection: say so; otherwise the servers are busy.
+        if networkOnly, let e = last { throw e }
         throw BusyException()
     }
 
@@ -183,6 +190,8 @@ enum OsmChargers {
         let req = try Http.request(endpoint, method: "POST", headers: [("User-Agent", Http.userAgent), ("Content-Type", "application/x-www-form-urlencoded")],
                                    body: Data(("data=" + urlEncode(q)).utf8))
         guard case .object(let j)? = try await Http.json(req) else { return [] }
+        // A server that ran out of time answers "OK" with a remark and no data.
+        if !j.optString("remark").allSatisfy({ $0.isWhitespace }) && (j.optJSONArray("elements")?.length() ?? 0) == 0 { throw BusyException() }
         return parse(j, amenity)
     }
 

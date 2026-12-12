@@ -241,8 +241,8 @@ object OsmChargers {
     suspend fun raw(q: String): JSONObject {
         // 1. Check the servers first (3 s): which are up, and which have room right now.
         val waits = kotlinx.coroutines.coroutineScope { ENDPOINTS.map { u -> async { u to probe(u) } }.awaitAll() }
-        val usable = waits.filter { it.second != null }.sortedBy { it.second }
-        if (usable.isEmpty()) throw java.io.IOException("No internet connection, or all the free charger servers are down")
+        // None answered the quick check (a slow mobile connection can take longer than 3 s): ask them all anyway.
+        val usable = waits.filter { it.second != null }.sortedBy { it.second }.ifEmpty { ENDPOINTS.map { it to 0 } }
         // 2. Ask the free ones at once and the others a little later; the first good answer wins.
         val result = kotlinx.coroutines.CompletableDeferred<JSONObject>()
         val failed = java.util.concurrent.atomic.AtomicInteger(0)

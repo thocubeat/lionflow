@@ -1470,6 +1470,8 @@ final class AppModel: ObservableObject {
         try? j.toString().write(to: chargerCache, atomically: true, encoding: .utf8)
     }
 
+    private var chargerRetries = 0
+
     func loadChargers(_ lat: Double? = nil, _ lon: Double? = nil) {
         let src = settings.value.chargerSource
         if src == "nobil" {
@@ -1490,6 +1492,7 @@ final class AppModel: ObservableObject {
             do {
                 let list = try await near(la, lo)
                 if !list.isEmpty { self.saveChargers(src, la, lo, list) }
+                self.chargerRetries = 0
                 self.ui.chargers = list
                 self.ui.chargerError = list.isEmpty ? "No chargers found nearby" : nil
             } catch {
@@ -1497,7 +1500,18 @@ final class AppModel: ObservableObject {
                 let short: String
                 if error is BusyException { short = "Charger servers are busy" } else if error is URLError { short = "No connection" } else { short = "Couldn't load chargers" }
                 self.remote.addLog("chargers failed: \(Http.describe(error))")
-                self.ui.chargerError = haveOld ? "\(short) — showing saved chargers" : "\(short) — try again in a minute"
+                self.ui.chargerError = haveOld ? "\(short) — showing saved chargers" : "\(short) — trying again by itself"
+                // The free servers are often busy for a minute or two: try again by itself, twice.
+                if !haveOld && self.chargerRetries < 2 {
+                    self.chargerRetries += 1
+                    let wait: UInt64 = self.chargerRetries == 1 ? 30 : 90
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                        if self.ui.chargers.isEmpty { self.loadChargers(la, lo) }
+                    }
+                } else if !haveOld {
+                    self.ui.chargerError = "\(short) — try again in a minute"
+                }
             }
         }
     }

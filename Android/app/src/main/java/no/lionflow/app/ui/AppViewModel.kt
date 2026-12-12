@@ -1236,6 +1236,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (_: Exception) { }
     }
 
+    private var chargerRetries = 0
+
     fun loadChargers(lat: Double? = null, lon: Double? = null) {
         val src = settings.value.chargerSource
         val key = no.lionflow.app.BuildConfig.NOBIL_KEY
@@ -1256,7 +1258,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val list = if (src == "nobil") NobilApi.near(key, la, lo) else no.lionflow.app.api.OsmChargers.near(la, lo)
                 if (list.isNotEmpty()) saveChargers(src, la, lo, list)
+                chargerRetries = 0
                 _ui.update { it.copy(chargers = list, chargerError = if (list.isEmpty()) "No chargers found nearby" else null) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val haveOld = _ui.value.chargers.isNotEmpty()
                 val short = when (e) {
@@ -1265,7 +1270,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else -> "Couldn't load chargers"
                 }
                 remote.addLog("chargers failed: ${no.lionflow.app.api.Http.describe(e)}")
-                _ui.update { it.copy(chargerError = if (haveOld) "$short — showing saved chargers" else "$short — try again in a minute") }
+                _ui.update { it.copy(chargerError = if (haveOld) "$short — showing saved chargers" else "$short — trying again by itself") }
+                // The free servers are often busy for a minute or two: try again by itself, twice.
+                if (!haveOld && chargerRetries < 2) {
+                    chargerRetries++
+                    viewModelScope.launch { delay(if (chargerRetries == 1) 30_000L else 90_000L); if (_ui.value.chargers.isEmpty()) loadChargers(la, lo) }
+                } else if (!haveOld) {
+                    _ui.update { it.copy(chargerError = "$short — try again in a minute") }
+                }
             }
         }
     }
