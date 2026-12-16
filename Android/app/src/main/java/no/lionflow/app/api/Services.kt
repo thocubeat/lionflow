@@ -218,6 +218,16 @@ object OsmChargers {
         return parse(raw(q), amenity)
     }
 
+    /** Places of one kind inside a box of the map (south, west, north, east), for the part of the map on show. */
+    suspend fun inBox(south: Double, west: Double, north: Double, east: Double, limit: Int = 500, amenity: String = "charging_station"): List<Charger> {
+        val b = String.format(Locale.US, "%.5f,%.5f,%.5f,%.5f", south, west, north, east)
+        val q = "[out:json][timeout:25];(" +
+            "node[\"amenity\"=\"$amenity\"]($b);" +
+            "way[\"amenity\"=\"$amenity\"]($b);" +
+            ");out center $limit;"
+        return parse(raw(q), amenity)
+    }
+
     /**
      * Asks a server whether it has room right now: seconds to wait (0 = free), or null when it doesn't answer at all.
      * Takes at most 3 s, so a dead or busy server is known before any real search is started.
@@ -291,7 +301,8 @@ object OsmChargers {
             for (k in t.keys()) {
                 if (k.endsWith(":output") || k == "maxpower" || k == "charging_station:output") {
                     val v = t.optString(k).lowercase()
-                    val num = Regex("([0-9]+(?:[.,][0-9]+)?)").find(v)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: continue
+                    // A value can list several outputs ("22 kW;50 kW"): the biggest counts, not the first.
+                    val num = Regex("([0-9]+(?:[.,][0-9]+)?)").findAll(v).mapNotNull { it.groupValues[1].replace(',', '.').toDoubleOrNull() }.maxOrNull() ?: continue
                     val kw = when {
                         v.contains("mw") -> num * 1000
                         v.contains("kw") -> num
