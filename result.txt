@@ -1,0 +1,10 @@
+Test Case '-[LionFlowTour.TourTests test01EveryTabOfTheElectricCar]' passed (137.574 seconds).
+Test Case '-[LionFlowTour.TourTests test03CommandsChangeTheSampleCar]' passed (49.046 seconds).
+Test Case '-[LionFlowTour.TourTests test04SheetsAndEditorsOpen]' passed (434.634 seconds).
+Test Case '-[LionFlowTour.TourTests test08NothingShowsThroughTheClock]' passed (148.480 seconds).
+Test Case '-[LionFlowTour.TourTests test09PullingHomeDownReadsTheCarAgain]' passed (154.226 seconds).
+Test Case '-[LionFlowTour.TourTests test10PullingAnotherTabDownReadsTheCarAgain]' passed (168.607 seconds).
+Test Case '-[LionFlowTour.TourTests test12UpdateAndSignatureNotes]' passed (77.630 seconds).
+	 Executed 7 tests, with 0 failures (0 unexpected) in 1170.198 (1170.229) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 1170.198 (1170.230) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 1170.198 (1170.232) seconds
