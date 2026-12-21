@@ -143,18 +143,28 @@ struct CarWidgetView: View {
     @available(iOS 16.0, *)
     private var accessoryCircular: some View {
         VStack(spacing: 1) {
-            Image(systemName: snap.charging ? "bolt.fill" : "battery.100").font(.system(size: 14)).foregroundColor(WColor.accent)
-            Text(verbatim: snap.batteryText).font(.system(size: 20, weight: .bold)).foregroundColor(WColor.text)
+            Image(systemName: entry.snap == nil ? "car.fill" : (snap.charging ? "bolt.fill" : "battery.100"))
+                .font(.system(size: entry.snap == nil ? 20 : 14)).foregroundColor(WColor.accent)
+            if entry.snap != nil {
+                Text(verbatim: snap.batteryText).font(.system(size: 20, weight: .bold)).foregroundColor(WColor.text)
+            }
         }
     }
 
     @available(iOS 16.0, *)
     private var accessoryRectangular: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: snap.name).font(.system(size: 12, weight: .semibold)).foregroundColor(WColor.text)
-            Text(verbatim: snap.batteryText + " % · " + snap.rangeText + snap.rangeUnit).font(.system(size: 14)).foregroundColor(WColor.accent)
-            Text(verbatim: snap.charging || snap.precond ? snap.chargeLine : snap.updatedLine(now: nowMs, short: true))
-                .font(.system(size: 11)).foregroundColor(WColor.muted).lineLimit(1)
+            if entry.snap == nil {
+                // Nothing read yet: say what to do, instead of a row of dashes.
+                Text(verbatim: snap.name).font(.system(size: 12, weight: .semibold)).foregroundColor(WColor.text)
+                Text(verbatim: entry.noShelf ? "Open LionFlow once" : "Open LionFlow to load your car")
+                    .font(.system(size: 11)).foregroundColor(WColor.muted).lineLimit(2)
+            } else {
+                Text(verbatim: snap.name).font(.system(size: 12, weight: .semibold)).foregroundColor(WColor.text)
+                Text(verbatim: snap.batteryText + " % · " + snap.rangeText + snap.rangeUnit).font(.system(size: 14)).foregroundColor(WColor.accent)
+                Text(verbatim: snap.charging || snap.precond ? snap.chargeLine : snap.updatedLine(now: nowMs, short: true))
+                    .font(.system(size: 11)).foregroundColor(WColor.muted).lineLimit(1)
+            }
         }
     }
 

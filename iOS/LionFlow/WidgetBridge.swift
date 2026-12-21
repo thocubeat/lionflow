@@ -32,6 +32,9 @@ final class WidgetBridge {
         var snap = Self.snapshot(model)
         snap.photoStamp = sharePhoto(model.ui.photoPath)
         if snap == last { return }
+        // A launch that never got to read the car (locked, loading) must not wipe the widget's last known
+        // values: those stay, with their own "Updated … ago". Signing out is the one time they may go.
+        guard model.ui.phase == .signedOut || snap.replaces(last ?? WidgetShelf.read()) else { return }
         last = snap
         // A Live Activity can only be started while the app is in front; a background read may update or end it.
         if #available(iOS 16.1, *) { LiveCharge.sync(snap, foreground: UIApplication.shared.applicationState == .active) }
@@ -140,8 +143,9 @@ enum BackgroundRefresh {
             // still be saved (the old one stops working on the server at once).
             task.expirationHandler = { run.finish(false) }
             Task { @MainActor in
-                await model.refreshInBackground()
-                widgets.update()
+                // Only refresh the widget when the car was actually read: a locked launch reads nothing,
+                // and updating then would replace what the widget shows with "No data yet".
+                if await model.refreshInBackground() { widgets.update() }
                 // While the car charges or pre-heats, ask iOS to come back sooner, so the alert at the end isn't late.
                 schedule(model.ui.status)
                 run.finish(true)

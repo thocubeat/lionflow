@@ -62,6 +62,11 @@ struct WidgetSnapshot: Codable, Equatable {
     }()
 
     static let sampleNumber = "4321"
+
+    /// Whether the widget may replace [stored] with this snapshot. One without data (the app is loading,
+    /// locked, or has no car yet) must not wipe what the widget already shows: the last known values stay,
+    /// with their own "Updated … ago" line, until the app reads the car again.
+    func replaces(_ stored: WidgetSnapshot?) -> Bool { hasData || stored?.hasData != true }
 }
 
 /// The shared folder of the app and its widget (an App Group). Sideloading tools give the group a name of their
@@ -102,14 +107,26 @@ enum WidgetShelf {
     /// The car's photo, small enough for a widget, next to the snapshot.
     static var photoURL: URL? { folder?.appendingPathComponent("car.jpg") }
 
+    /// The same snapshot in the group's UserDefaults: a fallback for when the shared folder can't be read
+    /// (the phone is locked, or the App Group isn't there yet).
+    private static var mirror: UserDefaults? {
+        for id in groupNames() { if let d = UserDefaults(suiteName: id) { return d } }
+        return nil
+    }
+
     static func read() -> WidgetSnapshot? {
-        guard let url = folder?.appendingPathComponent(fileName), let data = try? Data(contentsOf: url) else { return nil }
+        if let url = folder?.appendingPathComponent(fileName), let data = try? Data(contentsOf: url),
+           let snap = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) { return snap }
+        guard let data = mirror?.data(forKey: fileName) else { return nil }
         return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
     }
 
     @discardableResult
     static func write(_ snap: WidgetSnapshot) -> Bool {
-        guard let url = folder?.appendingPathComponent(fileName), let data = try? JSONEncoder().encode(snap) else { return false }
-        return (try? data.write(to: url, options: .atomic)) != nil
+        guard let data = try? JSONEncoder().encode(snap) else { return false }
+        var wrote = false
+        if let url = folder?.appendingPathComponent(fileName) { wrote = (try? data.write(to: url, options: .atomic)) != nil }
+        mirror?.set(data, forKey: fileName)
+        return wrote || mirror != nil
     }
 }
