@@ -100,6 +100,9 @@ internal object CarMap {
         return b
     }
 
+    /** One satellite picture, for the 3D world. */
+    fun photo(ctx: Context, z: Int, x: Int, y: Int): Bitmap? = tile(ctx, z, x, y, satellite = true)
+
     /** OpenStreetMap's map is light and colourful: toned down for the light look, turned dark for the dark look. */
     private fun look(dark: Boolean): ColorMatrixColorFilter {
         val m = ColorMatrix()

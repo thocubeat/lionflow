@@ -57,9 +57,12 @@ libraries, only Apple's own frameworks.
 - MapLibre Native for Android — BSD 2-Clause
 - Eclipse Paho MQTT client — Eclipse Distribution License 1.0 (BSD-style; used under EDL)
 - Kotlin coroutines — Apache License 2.0
+- The triangles of areas in the 3D world (`Android/app/src/main/java/no/lionflow/app/world/Mvt.kt`, `Earcut`) follow [earcut](https://github.com/mapbox/earcut) — ISC License, Copyright (c) 2016, Mapbox (the notice is in the file)
 
 ## Data and services
 - Map data © OpenStreetMap contributors (ODbL), tiles by OpenFreeMap
+- The 3D world in Android Auto: OpenStreetMap data in [OpenMapTiles](https://openmaptiles.org)' form (© OpenMapTiles © OpenStreetMap contributors), served by OpenFreeMap; navigation routes by Valhalla (FOSSGIS server)
+- Heights of the land: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles) by Mapzen, on AWS. They hold, among others, Norway terrain data © Kartverket; SRTM, GMTED2010 and 3DEP courtesy of the U.S. Geological Survey; ETOPO1 (NOAA); EU-DEM data © Copernicus; United Kingdom terrain data © Environment Agency; Austria © offene Daten Österreichs. The full list: [attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 - Weather data from MET Norway (NLOD / CC BY 4.0)
 - Charging stations from OpenStreetMap via the Overpass API (ODbL, default), or from NOBIL (CC BY 3.0) with your own free API key
 - On iPhone and iPad the map is Apple Maps (MapKit), with charging stations from OpenStreetMap as above

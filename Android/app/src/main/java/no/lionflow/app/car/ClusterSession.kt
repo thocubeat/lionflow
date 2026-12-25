@@ -46,7 +46,7 @@ internal class ClusterScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private var visible: Rect? = null
     private val main = Handler(Looper.getMainLooper())
     private val icons = CarIcons(ctx)
-    private val map = NavMap(ctx, lifecycleScope, { what, e -> log(what, e) }) { main.post { draw() } }
+    private val map = NavMap(ctx, lifecycleScope, { what, e -> log(what, e) }, { main.post { draw() } })
     private val battery: Boolean get() = CarHub.app(carContext).settings.value.clusterBattery
 
     /** Drawn again while the screen is on: the map often as the car moves, the clock every 20 seconds. */

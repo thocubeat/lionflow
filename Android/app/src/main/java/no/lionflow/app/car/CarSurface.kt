@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import android.view.View
+import android.widget.FrameLayout
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
@@ -33,6 +34,8 @@ internal class CarSurface(private val ctx: CarContext, private val log: (String,
         fun onTap(x: Float, y: Float) {}
         fun onScroll(dx: Float, dy: Float) {}
         fun onFling(vx: Float, vy: Float) {}
+        /** Something that lies under what this screen draws (the 3D world), or null. Made anew whenever the surface is. */
+        fun under(c: Context): View? = null
     }
 
     /** The surface's size, and the parts of it Android Auto leaves free (null until it has said). */
@@ -51,6 +54,20 @@ internal class CarSurface(private val ctx: CarContext, private val log: (String,
     private var shownOn: Surface? = null
     private var presentation: Presentation? = null
     private var view: View? = null
+    private var root: FrameLayout? = null
+    /** The screen whose own view lies under the drawing now. */
+    private var dressed: Client? = null
+
+    /** Puts what the screen on show wants under its drawing there, and takes away what another one had. */
+    private fun dress() {
+        val r = root ?: return; val cl = client
+        if (dressed === cl) return
+        dressed = cl
+        try {
+            while (r.childCount > 1) r.removeViewAt(0)
+            cl?.under(r.context)?.let { r.addView(it, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)) }
+        } catch (e: Exception) { log("under ${cl?.javaClass?.simpleName}", e) }
+    }
 
     /** The view that shows the screen: it draws whatever screen is on show, at the surface's full size. */
     private inner class Board(c: Context) : View(c) {
@@ -78,7 +95,7 @@ internal class CarSurface(private val ctx: CarContext, private val log: (String,
     }
 
     /** [c] is now the screen that draws. */
-    fun attach(c: Client) { client = c; invalidate() }
+    fun attach(c: Client) { client = c; dress(); invalidate() }
 
     /** [c] no longer shows. Does nothing when another screen has taken over in the meantime. */
     fun detach(c: Client) { if (client === c) client = null }
@@ -110,9 +127,12 @@ internal class CarSurface(private val ctx: CarContext, private val log: (String,
                 display = d
                 val p = Presentation(ctx, d.display)
                 val b = Board(p.context)
-                p.setContentView(b)
+                val r = FrameLayout(p.context); r.addView(b, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                p.setContentView(r)
+                p.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
                 p.show()
-                presentation = p; view = b
+                presentation = p; view = b; root = r; dressed = null
+                dress()
             } else {
                 if (shownOn !== s) vd.surface = s
                 vd.resize(sc.width, sc.height, sc.dpi)
@@ -129,7 +149,7 @@ internal class CarSurface(private val ctx: CarContext, private val log: (String,
     private fun hide() {
         try { presentation?.dismiss() } catch (_: Exception) { }
         try { display?.release() } catch (_: Exception) { }
-        presentation = null; view = null; display = null; shownOn = null
+        presentation = null; view = null; root = null; dressed = null; display = null; shownOn = null
     }
 
     // ---------------- from Android Auto (main thread) ----------------

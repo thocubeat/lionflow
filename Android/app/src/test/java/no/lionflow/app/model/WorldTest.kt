@@ -1,0 +1,138 @@
+package no.lionflow.app.model
+
+import no.lionflow.app.world.Dem
+import no.lionflow.app.world.Earcut
+import no.lionflow.app.world.Gl
+import no.lionflow.app.world.Merc
+import no.lionflow.app.world.Mvt
+import no.lionflow.app.world.Source
+import no.lionflow.app.world.TileBuild
+import no.lionflow.app.world.World
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * The 3D world without a graphics chip: that the map data is read right, that roads and houses come out of it, and
+ * above all that the car glides: no jumps when a new position comes in, on any of the four levels.
+ */
+class WorldTest {
+    // ---------------- a small map, written as the real ones are ----------------
+
+    private class Out { val o = ByteArrayOutputStream()
+        fun num(v: Long): Out { var x = v; while (x and 0x7f.inv() != 0L) { o.write(((x and 0x7f) or 0x80).toInt()); x = x ushr 7 }; o.write(x.toInt()); return this }
+        fun tag(f: Int, w: Int) = num(((f shl 3) or w).toLong())
+        fun bytes(f: Int, b: ByteArray): Out { tag(f, 2); num(b.size.toLong()); o.write(b); return this }
+        fun text(f: Int, s: String) = bytes(f, s.toByteArray())
+        fun done(): ByteArray = o.toByteArray() }
+
+    private fun ints(v: List<Int>): ByteArray { val o = Out(); v.forEach { o.num(it.toLong()) }; return o.done() }
+    private fun zig(v: Int) = (v shl 1) xor (v shr 31)
+
+    /** [shapes]: type (2 line, 3 area), the points, and what is said of it. */
+    private fun layer(name: String, shapes: List<Triple<Int, List<Pair<Int, Int>>, Map<String, Any>>>): ByteArray {
+        val keys = ArrayList<String>(); val values = ArrayList<Any>(); val l = Out().text(1, name)
+        for ((type, pts, tags) in shapes) {
+            val t = tags.flatMap { (k, v) -> if (k !in keys) keys += k; if (v !in values) values += v; listOf(keys.indexOf(k), values.indexOf(v)) }
+            val g = ArrayList<Int>(); var x = 0; var y = 0
+            pts.forEachIndexed { i, p -> if (i == 0) g += (1 shl 3) or 1 else if (i == 1) g += ((pts.size - 1) shl 3) or 2; g += zig(p.first - x); g += zig(p.second - y); x = p.first; y = p.second }
+            if (type == 3) g += (1 shl 3) or 7
+            l.bytes(2, Out().bytes(2, ints(t)).tag(3, 0).num(type.toLong()).bytes(4, ints(g)).done())
+        }
+        keys.forEach { l.text(3, it) }
+        values.forEach { v -> l.bytes(4, if (v is String) Out().text(1, v).done() else Out().tag(5, 0).num((v as Int).toLong()).done()) }
+        return l.tag(5, 0).num(4096).tag(15, 0).num(2).done()
+    }
+
+    /** A straight main road from west to east through every tile, a side road, a house beside them, and a wood. */
+    private val map = Out()
+        .bytes(3, layer("transportation", listOf(Triple(2, listOf(-64 to 2000, 2048 to 2000, 4160 to 2000), mapOf("class" to "primary")), Triple(2, listOf(2048 to 2000, 2048 to 3500), mapOf("class" to "minor", "brunnel" to "bridge")))))
+        .bytes(3, layer("building", listOf(Triple(3, listOf(2200 to 1850, 2240 to 1850, 2240 to 1880, 2200 to 1880), mapOf("render_height" to 12, "render_min_height" to 0)))))
+        .bytes(3, layer("landcover", listOf(Triple(3, listOf(0 to 0, 4096 to 0, 4096 to 1500, 0 to 1500), mapOf("class" to "wood")))))
+        .bytes(3, layer("poi", listOf(Triple(2, listOf(0 to 0, 1 to 1), mapOf("class" to "shop")))))
+        .done()
+
+    private val source = object : Source {
+        override fun map(z: Int, x: Int, y: Int) = map
+        /** 100 m above the sea everywhere. */
+        override fun heights(z: Int, x: Int, y: Int) = IntArray(65_536) { ((32_868 shr 8) shl 16) or ((32_868 and 255) shl 8) }
+        override fun photo(z: Int, x: Int, y: Int, n: Int): IntArray? = null
+    }
+
+    @Test fun readsTheMap() {
+        val m = Mvt.read(map, setOf("transportation", "building"))
+        assertEquals("only what is asked for", setOf("transportation", "building"), m.layers.keys)
+        val t = m.layers.getValue("transportation")
+        assertEquals(2, t.features.size); assertEquals("primary", t.text(t.features[0], "class")); assertEquals(listOf(-64, 2000, 2048, 2000, 4160, 2000), t.features[0].parts[0].toList())
+        val b = m.layers.getValue("building"); assertEquals(12.0, b.num(b.features[0], "render_height")!!, 0.0)
+    }
+
+    @Test fun cutsAreasIntoTriangles() {
+        fun size(xy: DoubleArray, t: IntArray): Double { var a = 0.0; for (i in t.indices step 3) { val (p, q, r) = listOf(t[i], t[i + 1], t[i + 2]); a += abs((xy[2 * q] - xy[2 * p]) * (xy[2 * r + 1] - xy[2 * p + 1]) - (xy[2 * r] - xy[2 * p]) * (xy[2 * q + 1] - xy[2 * p + 1])) / 2 }; return a }
+        // An L, and a square with a square hole.
+        val l = doubleArrayOf(0.0, 0.0, 4.0, 0.0, 4.0, 2.0, 2.0, 2.0, 2.0, 4.0, 0.0, 4.0); assertEquals(12.0, size(l, Earcut.cut(l, IntArray(0))), 1e-9)
+        val h = doubleArrayOf(0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0, 3.0, 3.0, 3.0, 7.0, 7.0, 7.0, 7.0, 3.0); assertEquals(84.0, size(h, Earcut.cut(h, intArrayOf(4))), 1e-9)
+    }
+
+    private val lat = 63.8; private val lon = 11.5
+    private val tx = (Merc.x(lon) * 16_384).toInt(); private val ty = (Merc.y(lat) * 16_384).toInt()
+
+    @Test fun buildsTheTile() {
+        for (dots in listOf(256, 1024)) {
+            val t = TileBuild(source, Dem(source), false, dots, if (dots == 256) doubleArrayOf(0.5, 0.5) else null).near(tx, ty)!!
+            assertEquals(100.0, t.land(t.size / 2, -t.size / 2), 0.5)
+            val y = -2000.0 / 4096 * t.size
+            val road = t.net.at(300.0, y, null); assertNotNull("the main road", road); assertEquals(100.0, road!![0], 0.5)
+            assertTrue("on the bridge it is over the land", t.net.at(2048.0 / 4096 * t.size, -2700.0 / 4096 * t.size, null)!![0] > 100.2)
+            val r = t.ready!!; assertTrue(r.roads!!.capacity() > 0 && r.solid!!.capacity() > 0); assertTrue("trees in the wood", t.conifers.n + t.leafy.n > 500)
+            assertTrue("none on the road", (0 until t.conifers.n / 5).none { val v = Float.fromBits(t.conifers.a[it * 5 + 1]); abs(v - y) < 4 })
+        }
+    }
+
+    // ---------------- driving ----------------
+
+    /** Says yes to everything and draws nothing. */
+    private val nothing: Gl = java.lang.reflect.Proxy.newProxyInstance(Gl::class.java.classLoader, arrayOf(Gl::class.java)) { _, m, _ ->
+        when (m.returnType) { java.lang.Integer.TYPE -> 1; java.lang.Boolean.TYPE -> true; String::class.java -> ""; else -> null }
+    } as Gl
+
+    private fun drive(level: Int, onRoute: Boolean) {
+        val n = 400; val y0 = (ty + 2000.0 / 4096) / 16_384; val x0 = (tx + 0.1) / 16_384; val span = Merc.span(y0)
+        val m = DoubleArray(n) { it * 10.0 }
+        val line = World.Line(DoubleArray(n) { Merc.lat(y0) }, DoubleArray(n) { Merc.lon(x0 + m[it] / span) }, m)
+        val said = ArrayList<String>()
+        val w = World(nothing, source, null, { synchronized(said) { said += it } }, hasten = true)
+        w.level = level; w.size(1280, 720, 0f, 0f, 1280f, 720f); w.clock = 1_750_000_000_000L
+        if (onRoute) { w.route = line; w.turnAt = 900.0; w.stops = listOf(World.Stop(Merc.lat(y0), Merc.lon(x0 + 2000 / span), World.CHARGER)) }
+        val noise = java.util.Random(3); val steps = ArrayList<Double>()
+        fun pose(t: Double) { val a = 50 + 20 * t + noise.nextGaussian() * 2; w.moved(World.Pose(Merc.lat(y0), Merc.lon(x0 + a / span), 90.0, 20 + noise.nextGaussian() * 0.4, if (onRoute) a else null, t)) }
+        pose(0.0)
+        for (i in 0 until 400) { w.frame(0.001 * (i + 1)); if (w.ready && !w.waiting) break; Thread.sleep(15) }
+        assertTrue("the land is there: $said", w.ready)
+        var last = w.place()[0]
+        for (i in 15..900) {
+            val t = i / 30.0
+            if (i % 30 == 0) pose(t)
+            w.frame(t); val x = w.place()[0]; steps += (x - last) * span * 30; last = x
+        }
+        w.close()
+        val even = steps.drop(60)
+        assertTrue("never still or backwards, never a leap: ${even.min()}–${even.max()} m/s", even.min() > 10 && even.max() < 32)
+        assertTrue("and never a jerk: ${even.zipWithNext { a, b -> abs(b - a) }.max()} m/s from one picture to the next", even.zipWithNext { a, b -> abs(b - a) }.max() < 1.2)
+        assertEquals(emptyList<String>(), said)
+    }
+
+    @Test fun glidesAlongTheRoute() { for (l in 0..World.MOST) drive(l, true) }
+    @Test fun glidesWithoutARoute() = drive(1, false)
+
+    @Test fun findsItsWayOnTheMap() {
+        assertEquals(lat, Merc.lat(Merc.y(lat)), 1e-9); assertEquals(lon, Merc.lon(Merc.x(lon)), 1e-9)
+        val l = World.Line(doubleArrayOf(lat, lat, lat + 0.01), doubleArrayOf(lon, lon + 0.01, lon + 0.01), doubleArrayOf(0.0, 491.0, 1604.0))
+        val a = l.soft(491.0); val s = Merc.span(Merc.y(lat)); assertTrue("round the corner in a curve", hypot(a[0] - Merc.x(lon + 0.01), a[1] - Merc.y(lat)) * s in 0.5..5.0)
+        assertEquals(90.0, Math.toDegrees(l.way(100.0, 200.0)!!), 0.1); assertEquals(0.0, Math.toDegrees(l.way(800.0, 900.0)!!), 0.1)
+    }
+}

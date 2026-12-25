@@ -1,14 +1,17 @@
 package no.lionflow.app.car
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.os.Build
+import android.view.View
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.ScreenManager
+import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.ItemList
@@ -66,8 +69,10 @@ internal object Drive {
  * and the time of arrival. The map shows how fast the car goes and the battery expected at the next stop.
  */
 internal class NavScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
-    private val map = NavMap(ctx, lifecycleScope, { what, e -> ui.log(what, e) }) { redraw() }
+    private val map = NavMap(ctx, lifecycleScope, { what, e -> ui.log(what, e) }, { redraw() }, NavWorld(ctx, { what, e -> ui.log(what, e) }) { redraw() })
+        .also { it.tilt = CarHub.app(ctx).settings.raw(FLAT) != "1" }
     private var seen = ""
+    private var over = ""
 
     init {
         lifecycleScope.launch {
@@ -79,11 +84,23 @@ internal class NavScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
                         // Android Auto's cards are only sent again when what they say has changed.
                         val now = face(s)
                         if (now != seen) { seen = now; invalidate() }
-                        redraw()
+                        if (!map.live) redraw()
                     }
                 }
-                // Drawn often while the car moves, so the map glides.
-                launch { while (true) { delay(if ((Navigator.pos.value?.speed ?: 0.0) > 1.0) 50L else 400L); redraw() } }
+                launch {
+                    while (true) {
+                        if (map.live) {
+                            // The 3D world draws itself; only what lies over it is drawn here, and only when it says something new.
+                            delay(150L)
+                            map.feed(Navigator.state.value, here())
+                            val now = overlay()
+                            if (now != over) { over = now; redraw() }
+                        } else {
+                            // Until it is ready, the flat map: drawn often while the car moves, so it glides.
+                            delay(if ((Navigator.pos.value?.speed ?: 0.0) > 1.0) 50L else 300L); redraw()
+                        }
+                    }
+                }
                 launch { while (true) { delay(10_000L); ui.guard.update(); CarHub.refresh(carContext, force = true); CarHub.askCar(carContext) } }
             }
         }
@@ -95,6 +112,15 @@ internal class NavScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
             "${(System.currentTimeMillis() + s.secLeft * 1000).toLong() / 60_000}:${battery()?.second?.roundToInt()}:${s.points.size}:${(p?.toStep ?: 0.0) < LANES_M}"
     }
 
+    /** Where the car is: as the navigation knows it, else from the phone's GPS. */
+    private fun here(): Navigator.Pos? = Navigator.pos.value ?: ui.guard.fix.value?.let { l ->
+        Navigator.Pos(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing()) l.bearing.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000L)
+    }
+
+    private fun speed(): Float? = (if (Navigator.state.value?.testDrive == true) Navigator.pos.value?.speed?.toFloat() else ui.guard.speed.value) ?: Navigator.pos.value?.speed?.toFloat()
+    private fun overlay(): String { val b = battery(); return "${speed()?.let { (it * (if (NavLink.miles(carContext)) 2.23694f else 3.6f)).roundToInt() }}:${b?.first?.name}:${b?.second?.roundToInt()}:${CarTheme.refresh(carContext).dark}:${CarMap.satellite(carContext)}" }
+
+    override fun under(c: Context): View? = map.world?.view(c)
     override fun shown() { map.on = true }
     override fun hidden() { map.hide() }
 
@@ -123,7 +149,7 @@ internal class NavScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
         return listOf(
             Btn(R.drawable.ic_car_plus) { if (map.closer < 3) map.closer++; redraw() },
             Btn(R.drawable.ic_car_minus) { if (map.closer > -9) map.closer--; redraw() },
-            Btn(if (map.tilt) R.drawable.ic_car_2d else R.drawable.ic_car_3d) { map.tilt = !map.tilt; invalidate(); redraw() },
+            Btn(if (map.tilt) R.drawable.ic_car_2d else R.drawable.ic_car_3d) { map.tilt = !map.tilt; CarHub.app(carContext).settings.setRaw(FLAT, if (map.tilt) "" else "1"); invalidate(); redraw() },
             Btn(R.drawable.ic_car_route) { overview() },
         )
     }
@@ -167,9 +193,7 @@ internal class NavScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
         val full = RectF(0f, 0f, k.st.width.toFloat(), k.st.height.toFloat())
         val free = RectF(k.st.header.left, k.st.header.top + 1f * u, k.st.header.right, k.st.body.bottom + 3f * u)
         val s = Navigator.state.value
-        map.draw(c, k, full, free, s, Navigator.pos.value ?: ui.guard.fix.value?.let { l ->
-            Navigator.Pos(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing()) l.bearing.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000L)
-        }, true)
+        map.draw(c, k, full, free, s, here(), true)
         if (s == null || map.overview) return
 
         // At the bottom left of the free part: the speed, and beside it the battery at the next stop.
@@ -177,7 +201,7 @@ internal class NavScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
         val mi = set.distanceUnit == "mi"
         val sr = min(9.4f * u, min(free.width(), free.height()) * 0.14f)
         val cx = free.left + 2.4f * u + sr; val cy = free.bottom - 3.4f * u - sr
-        val v = (if (s.testDrive) Navigator.pos.value?.speed?.toFloat() else ui.guard.speed.value) ?: Navigator.pos.value?.speed?.toFloat()
+        val v = speed()
         if (v != null) TripPaint.speedDial(c, k, cx, cy, sr, (v * (if (mi) 2.23694f else 3.6f)).roundToInt(), if (mi) "mph" else "km/h")
         var y = cy - sr - 3.6f * u
         fun chip(text: String, bg: Int, fg: Int) {
@@ -200,7 +224,7 @@ internal class NavScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
 
     override fun tapped(key: String) {}
 
-    private companion object { const val LANES_M = 700.0 }
+    private companion object { const val LANES_M = 700.0; const val FLAT = "navFlat" }
 }
 
 /** The choices while navigating: what to avoid, the map's look, and the next stop. */
@@ -213,10 +237,47 @@ internal class NavOptionsScreen(ctx: CarContext) : Screen(ctx) {
         fun avoid(title: String, what: Char) = list.addItem(Row.Builder().setTitle(tr(title))
             .setToggle(Toggle.Builder { on -> Navigator.setAvoid(carContext, what, on) }.setChecked(Navigator.avoids(carContext, what)).build()).build())
         avoid("Avoid toll roads", 't'); avoid("Avoid motorways", 'h'); avoid("Avoid ferries", 'f')
+        list.addItem(Row.Builder().setTitle(tr("How the map looks")).addText(tr("Satellite pictures, light or dark, and your car")).setBrowsable(true)
+            .setOnClickListener { screenManager.push(NavLookScreen(carContext)) }.build())
+        return ListTemplate.Builder().setTitle(tr("Navigation")).setHeaderAction(Action.BACK).setSingleList(list.build()).build()
+    }
+}
+
+/** How the map looks: satellite pictures, light or dark, and which car drives on it. */
+internal class NavLookScreen(ctx: CarContext) : Screen(ctx) {
+    private val set get() = CarHub.app(carContext).settings
+
+    override fun onGetTemplate(): Template {
+        val v = set.value; val list = ItemList.Builder()
         list.addItem(Row.Builder().setTitle(tr("Satellite pictures"))
             .setToggle(Toggle.Builder { on -> CarMap.setSatellite(carContext, on) }.setChecked(CarMap.satellite(carContext)).build()).build())
-        list.addItem(Row.Builder().setTitle(tr("Light or dark look")).setOnClickListener { CarTheme.toggle(carContext); screenManager.pop() }.build())
-        return ListTemplate.Builder().setTitle(tr("Navigation")).setHeaderAction(Action.BACK).setSingleList(list.build()).build()
+        list.addItem(Row.Builder().setTitle(tr("Light or dark look")).setOnClickListener { CarTheme.toggle(carContext); invalidate() }.build())
+        list.addItem(Row.Builder().setTitle(tr("Type of car")).addText(tr(NavWorld.KINDS.firstOrNull { it.first == v.mapCar }?.second ?: "SUV")).setBrowsable(true)
+            .setOnClickListener { screenManager.push(PickScreen(carContext, "Type of car", NavWorld.KINDS.map { Triple(it.first, it.second, null) }, { set.value.mapCar }) { k -> set.update { it.copy(mapCar = k) } }) }.build())
+        list.addItem(Row.Builder().setTitle(tr("Colour of the car")).addText(tr(NavWorld.PAINTS.firstOrNull { it.first == v.mapCarPaint }?.second?.first ?: "White")).setBrowsable(true)
+            .setOnClickListener { screenManager.push(PickScreen(carContext, "Colour of the car", NavWorld.PAINTS.map { Triple(it.first, it.second.first, it.second.second) }, { set.value.mapCarPaint }) { k -> set.update { it.copy(mapCarPaint = k) } }) }.build())
+        return ListTemplate.Builder().setTitle(tr("How the map looks")).setHeaderAction(Action.BACK).setSingleList(list.build()).build()
+    }
+}
+
+/** One of several to pick, a few at a time where the car allows no more in one list. Each: its key, what it is called, and a colour to show. */
+internal class PickScreen(ctx: CarContext, private val title: String, private val all: List<Triple<String, String, Int?>>, private val now: () -> String, private val pick: (String) -> Unit) : Screen(ctx) {
+    private var from = 0
+
+    override fun onGetTemplate(): Template {
+        val room = try { carContext.getCarService(ConstraintManager::class.java).getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST) } catch (_: Exception) { 6 }.coerceAtLeast(3)
+        val some = if (all.size <= room) all else all.drop(from).take(room - 1)
+        val list = ItemList.Builder()
+        for ((key, name, colour) in some) list.addItem(Row.Builder().setTitle((if (key == now()) "✓ " else "") + tr(name)).apply { if (colour != null) setImage(dot(colour)) }
+            .setOnClickListener { pick(key); screenManager.pop() }.build())
+        if (all.size > room) list.addItem(Row.Builder().setTitle(tr("More")).setOnClickListener { from = if (from + room - 1 >= all.size) 0 else from + room - 1; invalidate() }.build())
+        return ListTemplate.Builder().setTitle(tr(title)).setHeaderAction(Action.BACK).setSingleList(list.build()).build()
+    }
+
+    private fun dot(colour: Int): CarIcon {
+        val b = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888); val c = Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.color = 0xFF9BA2AC.toInt(); c.drawCircle(48f, 48f, 44f, p); p.color = colour or (0xFF shl 24); c.drawCircle(48f, 48f, 40f, p)
+        return CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(b)).build()
     }
 }
 

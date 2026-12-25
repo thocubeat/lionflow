@@ -113,7 +113,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
             if (vm.isDemo) SecondaryButton("Exit demo", Modifier.fillMaxWidth().padding(top = 14.dp), textColor = c.danger) { vm.exitDemo() }
             else SecondaryButton("Sign out", Modifier.fillMaxWidth().padding(top = 14.dp), textColor = c.danger) { confirmSignOut = true }
             Text(
-                "LionFlow ${BuildConfig.VERSION_NAME} · Unofficial: not affiliated with Stellantis, Peugeot, Citroën, DS Automobiles, Opel or Vauxhall.\nMap and chargers © OpenStreetMap contributors, OpenFreeMap · Weather MET Norway · Chargers NOBIL (optional)",
+                "LionFlow ${BuildConfig.VERSION_NAME} · Unofficial: not affiliated with Stellantis, Peugeot, Citroën, DS Automobiles, Opel or Vauxhall.\nMap and chargers © OpenStreetMap contributors, OpenFreeMap, OpenMapTiles · Terrain Mapzen Terrain Tiles (© Kartverket, U.S. Geological Survey and others) · Weather MET Norway · Chargers NOBIL (optional)",
                 style = Type.tiny, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
             )
         } else {
@@ -378,6 +378,13 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                     if (editCarButtons) CarButtonsEditor(vm, ui, s) { editCarButtons = false }
                 }
                 "auto" -> {
+                    // The car on the map while navigating: which kind, and its colour.
+                    GroupCard {
+                        val kinds = no.lionflow.app.car.NavWorld.KINDS
+                        DropdownRow("Your car on the map", "On the 3D map in Android Auto while you navigate", kinds.mapIndexed { i, k -> i to no.lionflow.app.ui.l10n.L10n.tr(k.second) },
+                            kinds.indexOfFirst { it.first == s.mapCar }.coerceAtLeast(0)) { i -> set { it.copy(mapCar = kinds[i].first) } }
+                        PaintRow(s.mapCarPaint) { v -> set { it.copy(mapCarPaint = v) } }
+                    }
                     GroupCard {
                         LinkRow("Buttons at the top right", "Which round buttons the start screen in the car has, and their order", LfIcons.Car) { editCarButtons = true }
                         ToggleRow("Line up the video picture with the car's sound", "YouTube and NRK in the car. Android Auto plays sound a little late. This holds the picture back by about 0.4 seconds so they match. Turn it off if playback looks choppy", s.carVideoSync) { v -> set { it.copy(carVideoSync = v) } }
@@ -741,6 +748,28 @@ private fun AccentSlider(hue: Int, onHue: (Int) -> Unit) {
             ),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
         )
+    }
+}
+
+/** The colours the car on the map can have, as round buttons. */
+@Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun PaintRow(selected: String, onSelect: (String) -> Unit) {
+    val c = LocalLf.current
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for ((key, v) in no.lionflow.app.car.NavWorld.PAINTS) {
+            val name = no.lionflow.app.ui.l10n.L10n.tr(v.first); val on = key == selected
+            // 44 dp to touch, a little smaller to look at.
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(role = Role.RadioButton) { onSelect(key) }.semantics { contentDescription = name; this.selected = on }, contentAlignment = Alignment.Center) {
+                if (on) Box(Modifier.size(42.dp).clip(RoundedCornerShape(21.dp)).background(c.accentInk))
+                if (on) Box(Modifier.size(37.dp).clip(RoundedCornerShape(19.dp)).background(c.card))
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(16.dp)).background(c.muted), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(30.dp).clip(RoundedCornerShape(15.dp)).background(androidx.compose.ui.graphics.Color(v.second or (0xFF shl 24))))
+                }
+            }
+        }
     }
 }
 

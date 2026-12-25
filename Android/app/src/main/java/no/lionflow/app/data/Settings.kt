@@ -64,6 +64,8 @@ data class AppSettings(
     val carVideo: Boolean = true,       // YouTube in Android Auto, only while parked
     val carVideoSync: Boolean = true,   // hold the picture back ~0.4 s so it lines up with the car's delayed audio
     val clusterBattery: Boolean = false, // the driver's display shows the battery instead of the map
+    val mapCar: String = "suv",         // the car on the 3D map: small, estate, suv or pickup
+    val mapCarPaint: String = "white",  // and its colour (see NavWorld.PAINTS)
     val carPlain: Boolean = false,      // Android Auto's own tiles and lists instead of the drawn screens (cars without a touch screen)
     val carHidesPhone: Boolean = true,  // while Android Auto is connected, the phone shows only a note instead of the app
     val chargeLimitOn: Boolean = false, // LionFlow stops charging at chargeLimitPct
@@ -175,6 +177,8 @@ class SettingsStore internal constructor(private val p: SharedPreferences, priva
         carVideo = p.getBoolean("carVideo", true),
         carVideoSync = p.getBoolean("carVideoSync", true),
         clusterBattery = p.getBoolean("clusterBattery", false),
+        mapCar = p.getString("mapCar", "suv") ?: "suv",
+        mapCarPaint = p.getString("mapCarPaint", "white") ?: "white",
         carPlain = p.getBoolean("carPlain", false),
         carHidesPhone = p.getBoolean("carHidesPhone", true),
         batteryKwh = p.getFloat("batteryKwh", 0f).toDouble(),
@@ -271,6 +275,8 @@ class SettingsStore internal constructor(private val p: SharedPreferences, priva
             .putBoolean("carVideo", s.carVideo)
             .putBoolean("carVideoSync", s.carVideoSync)
             .putBoolean("clusterBattery", s.clusterBattery)
+            .putString("mapCar", s.mapCar)
+            .putString("mapCarPaint", s.mapCarPaint)
             .putBoolean("carPlain", s.carPlain)
             .putBoolean("carHidesPhone", s.carHidesPhone)
             .putFloat("batteryKwh", s.batteryKwh.toFloat())

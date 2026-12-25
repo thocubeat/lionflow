@@ -16,7 +16,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import no.lionflow.app.car.ui.Kit
 import no.lionflow.app.car.ui.MapView
-import no.lionflow.app.car.ui.TripModel
 import no.lionflow.app.car.ui.TripPaint
 import no.lionflow.app.nav.NavGeo
 import no.lionflow.app.nav.NavRoute
@@ -32,8 +31,8 @@ import kotlin.math.pow
  * The map while navigating: over the whole surface, turned the way the car drives, with the route, the next turn and
  * the stops on it. Used for the car's screen and for the driver's display (which gets nothing but the map).
  */
-internal class NavMap(private val ctx: Context, private val scope: CoroutineScope, private val log: (String, Throwable?) -> Unit, private val redraw: () -> Unit) {
-    /** 3D: laid back, with buildings where the map library can draw them. */
+internal class NavMap(private val ctx: Context, private val scope: CoroutineScope, private val log: (String, Throwable?) -> Unit, private val redraw: () -> Unit, /** The 3D world this map is shown in, where there is one; the map here is then only drawn until that is ready. */ val world: NavWorld? = null) {
+    /** 3D: seen from behind the car. */
     var tilt = false
     /** Steps closer (+) or further out (−) than the zoom that follows the speed. */
     var closer = 0
@@ -74,6 +73,13 @@ internal class NavMap(private val ctx: Context, private val scope: CoroutineScop
         return Car(la, lo, b, p?.along)
     }
 
+    private class Shown(val pal: no.lionflow.app.car.ui.Palette, val w: Int, val h: Int, val free: RectF)
+    private var shown: Shown? = null
+
+    /** Tells the 3D world where the car is now; needs no drawing here. */
+    fun feed(s: Navigator.State?, here: Navigator.Pos?) { val q = shown ?: return; world?.feed(s, here, q.pal, CarMap.satellite(ctx), !tilt, closer, q.w, q.h, q.free) }
+    val live: Boolean get() = world?.live == true && !overview
+
     private fun kind(dark: Boolean, sat: Boolean) = "$dark:$sat"
 
     /**
@@ -82,11 +88,18 @@ internal class NavMap(private val ctx: Context, private val scope: CoroutineScop
      */
     fun draw(c: Canvas, k: Kit, full: RectF, free: RectF, s: Navigator.State?, here: Navigator.Pos?, marks: Boolean) {
         val pal = k.pal
-        c.drawColor(if (pal.dark) 0xFF0B0C0E.toInt() else 0xFFE3E6EA.toInt())
+        if (!live) c.drawColor(if (pal.dark) 0xFF0B0C0E.toInt() else 0xFFE3E6EA.toInt())
         val r = s?.route
         val at = car(s, here)
         val sat = CarMap.satellite(ctx)
+        world?.hold(overview)
         if (s != null && r != null && overview) { whole(c, k, full, free, s, at, sat); credit(c, k, free, sat); return }
+        if (world != null) {
+            shown = Shown(pal, full.width().toInt(), full.height().toInt(), RectF(free))
+            feed(s, here)
+            // The world shows through where nothing is drawn.
+            if (world.live) { if (marks) credit(c, k, free, sat, true); return }
+        }
         if (at == null) {
             if (s != null && r != null) whole(c, k, full, free, s, null, sat)
             return
@@ -112,7 +125,6 @@ internal class NavMap(private val ctx: Context, private val scope: CoroutineScop
         // In 3D the ground is laid back; as wide as reaches both sides of the surface with the car in the middle.
         val half = max(ax - full.left, full.right - ax)
         val box = RectF(ax - half, full.top, ax + half, full.bottom)
-        if (tilt && real(c, k, full, box, s, at, sat)) { if (marks) credit(c, k, free, sat); return }
 
         val need = if (tilt) TripPaint.followReach(box, true) else (hypot(half.toDouble(), max(ay - full.top, full.bottom - ay).toDouble()) * 1.02).toFloat()
         val view = picture(k, at, perUnit, need, kind(pal.dark, sat), sat)
@@ -253,10 +265,10 @@ internal class NavMap(private val ctx: Context, private val scope: CoroutineScop
     }
 
     /** Who made the map, as its licence asks for. */
-    private fun credit(c: Canvas, k: Kit, free: RectF, sat: Boolean) {
-        val text = if (sat) CarMap.satelliteCredit(ctx) else CarMap.CREDIT
-        val p = k.text(2.3f, if (sat) 0xFFFFFFFF.toInt() else k.pal.muted, Kit.regular, Paint.Align.RIGHT)
-        if (sat) p.setShadowLayer(0.6f * k.u, 0f, 0f, 0xFF000000.toInt())
+    private fun credit(c: Canvas, k: Kit, free: RectF, sat: Boolean, world: Boolean = false) {
+        val text = if (sat) CarMap.satelliteCredit(ctx) + (if (world) " " + CarMap.CREDIT else "") else if (world) NavWorld.CREDIT else CarMap.CREDIT
+        val p = k.text(2.3f, if (sat || world) 0xE6FFFFFF.toInt() else k.pal.muted, Kit.regular, Paint.Align.RIGHT)
+        if (sat || world) p.setShadowLayer(0.6f * k.u, 0f, 0f, 0xFF000000.toInt())
         c.drawText(k.ellipsize(text, p, free.width() * 0.7f), free.right - 1.2f * k.u, free.bottom - 1.2f * k.u, p)
     }
 
@@ -295,50 +307,6 @@ internal class NavMap(private val ctx: Context, private val scope: CoroutineScop
         at?.let { a -> arrow(c, k, v.x(a.lon), v.y(a.lat), (a.heading ?: 0.0).toFloat()) }
     }
 
-    // ---------------- real 3D ----------------
-
-    private var scene: TripModel.Scene? = null
-    private var sceneFor = ""
-    private var sceneHeading = 0.0
-    private var sceneAsked = 0L
-    private var sceneFails = 0
-
-    /** The map in real 3D, when the map library has made a picture; false until then (and where it can't). */
-    private fun real(c: Canvas, k: Kit, full: RectF, box: RectF, s: Navigator.State?, at: Car, sat: Boolean): Boolean {
-        if (sceneFails >= 3 && scene == null) return false
-        val w = (box.width() * 0.7f).toInt(); val h = (box.height() * 0.7f).toInt()
-        val steps = Math.round(Math.log(reach) / Math.log(1.6)).toInt()
-        val far = 1.6.pow(steps)
-        val key = "$steps:$w x $h:${kind(k.pal.dark, sat)}"
-        val sc = scene?.takeIf { sceneFor == key }
-        val moved = sc?.let { NavGeo.metres(it.lat, it.lon, at.lat, at.lon) } ?: Double.MAX_VALUE
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (on && (sc == null || moved > far * 0.08 || abs(NavGeo.turn(sceneHeading, heading)) > 10.0) && now - sceneAsked > 1_200L) {
-            sceneAsked = now
-            val way = heading
-            Car3D.request(ctx.applicationContext, w, h, at.lat, at.lon, way.toFloat(), Car3D.zoomFor(at.lat, h, far) + 0.6, far, k.pal.dark, sat) { made, why ->
-                if (made == null) { sceneFails++; log("3D map not made ($sceneFails): ${why ?: "no reason given"}", null) }
-                else { scene = made; sceneFor = key; sceneHeading = way; sceneFails = 0 }
-                redraw()
-            }
-        }
-        val pic = sc ?: scene ?: return false
-        val fx = box.width() / pic.bitmap.width; val fy = box.height() / pic.bitmap.height
-        fun place(la: Double, lo: Double): Pair<Float, Float>? {
-            val q = pic.at(la, lo) ?: return null
-            if (q.x.isNaN() || q.y.isNaN() || abs(q.x) > 20_000 || abs(q.y) > 20_000) return null
-            return box.left + q.x * fx to box.top + q.y * fy
-        }
-        c.save(); c.clipRect(full)
-        c.drawBitmap(pic.bitmap, null, box, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-        val r = s?.route
-        if (s != null && r != null) { route(c, k, r, s.progress, at, ::place, k.u * 1.1f, back = far * 0.3, on = far * 8.0); marks(c, k, full, s, ::place) }
-        c.restore()
-        val me = place(at.lat, at.lon) ?: return true
-        arrow(c, k, me.first, me.second, if (at.heading == null) 0f else NavGeo.turn(sceneHeading, at.heading).toFloat())
-        return true
-    }
-
-    /** The screen goes away: nothing more is fetched, and the 3D pictures are let go. */
-    fun hide() { on = false; job?.cancel(); wholeJob?.cancel(); scene = null; sceneFails = 0; Car3D.release() }
+    /** The screen goes away: nothing more is fetched. */
+    fun hide() { on = false; job?.cancel(); wholeJob?.cancel() }
 }

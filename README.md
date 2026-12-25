@@ -30,7 +30,7 @@ Status, battery, range, trips and service data come with your brand account. Cha
 - **Range that makes sense:** when Peugeot's server reports 0 km by mistake, LionFlow estimates from your own driving instead.
 - **Clear errors:** when something fails you get the actual reason and code, not a generic "try again later".
 - **More on screen:** a Wear OS watch app, a home-screen widget, a free 2D/3D charger map, local weather and forecast, and layouts for foldables and tablets.
-- **Navigation in Android Auto:** turn-by-turn directions with voice, lanes and a 2D, 3D or satellite map, by way of the charging stops of your planned trip, and with the battery left on arrival. Ask the assistant to navigate somewhere, or pick a place in the car. The map also shows on the driver's display in cars that allow it.
+- **Navigation in Android Auto:** turn-by-turn directions with voice and lanes, through a 3D world drawn as you drive: houses, woods, hills with their real heights, water, tunnels, day and night, and your own type of car in your own colour. It adjusts itself to run smoothly on older phones too. Also in 2D and with satellite pictures, by way of the charging stops of your planned trip, and with the battery left on arrival. Ask the assistant to navigate somewhere, or pick a place in the car. The map also shows on the driver's display in cars that allow it.
 - **Your own home screen:** choose which cards Home shows and in what order, and what the watch and Android Auto show (Settings → Home screens).
 - **Garage door:** open and close it from a button in Android Auto, a menu on the watch (Wear OS or Apple Watch) and, if you like, a card on Home. It always asks before anything moves. Works with ismartgate, Gogogate 2, Home Assistant, or any service with web links (IFTTT, Homey, Shelly …). Set up under Settings → Integrations.
 - **Everything the car reports:** all values in plain words, every single value under the carmaker's own name, and the raw data. Warnings from the car, where it is parked and which way it faces (with the walk to it in Google Maps), and notes when it is being driven, when privacy mode is on or when fog lights are left on.
@@ -119,7 +119,7 @@ The watch app doesn't update itself. Install a new version the same way when you
 
 - Tokens, the remote-control state and your security code are encrypted with an Android Keystore key (AES-256-GCM).
 - Your password is only typed on Peugeot's own page. The app never sees it.
-- There is no backend and no analytics. The app talks directly to Peugeot, OpenFreeMap, OpenStreetMap (Overpass), Photon and OSRM (trip planner), MET Norway, GitHub (updates) and — only if you choose it — NOBIL.
+- There is no backend and no analytics. The app talks directly to Peugeot, OpenFreeMap, OpenStreetMap (Overpass), Photon, Valhalla and OSRM (trip planner and navigation), Terrain Tiles on AWS (heights in the 3D map), MET Norway, GitHub (updates) and — only if you choose it — NOBIL.
 
 
 ## iPhone, iPad and Apple Watch (preview)
