@@ -50,10 +50,13 @@ fun HybridStats(vm: AppViewModel, trips: List<Trip>, allTrips: List<Trip>, s: Ap
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth()) {
-            SplitStat(Modifier.weight(1f), String.format(Locale.US, "%.1f", r.kwh), "kWh from battery")
+            // Only trips with a known energy count; over a few km of them the sum says little (two 0.8 km trips in a week of 42 km).
+            val knownKm = trips.filter { (it.kwh ?: 0.0) > 0 }.sumOf { it.distanceKm }
+            SplitStat(Modifier.weight(1f), if (knownKm > 3) String.format(Locale.US, "%.1f", r.kwh) else "—", "kWh from battery")
             SplitStat(Modifier.weight(2f), r.evKwhPer100?.let { String.format(Locale.US, "%.1f", it) } ?: "—", "kWh/100 km on electric trips")
         }
         Text("Electric km is estimated: trips without fuel are fully electric, and mixed trips are split using your own electric consumption.", style = Type.tiny, color = c.muted, modifier = Modifier.padding(top = 10.dp))
+        Text("kWh from battery is the energy of the trips whose energy is known (from the car, or worked out from the battery %), so it can be lower than the electric km suggest.", style = Type.tiny, color = c.muted, modifier = Modifier.padding(top = 4.dp))
     }
 
     // Engine km since the last oil change: not an official service counter, just a useful estimate.

@@ -473,6 +473,8 @@ private struct HybridStats: View {
         }
     }
 
+    private var knownEnergyKm: Double { trips.filter { ($0.kwh ?? 0) > 0 }.reduce(0.0) { $0 + $1.distanceKm } }
+
     var body: some View {
         let s = model.prefs
         let r = HybridSplit.of(trips)
@@ -485,11 +487,14 @@ private struct HybridStats: View {
                     Stat(value: numberPart(fmtDistance(r.engineKm, s)), label: s.distanceUnit == "mi" ? "mi engine" : "km engine", size: 22)
                 }
                 HStack(alignment: .top) {
-                    Stat(value: one(r.kwh), label: "kWh from battery", size: 22)
+                    // Only trips with a known energy count; over a few km of them the sum says little.
+                    Stat(value: knownEnergyKm > 3 ? one(r.kwh) : "—", label: "kWh from battery", size: 22)
                     Stat(value: r.evKwhPer100.map { one($0) } ?? "—", label: "kWh/100 km on electric trips", size: 22)
                 }
                 T("Electric km is estimated: trips without fuel are fully electric, and mixed trips are split using your own electric consumption.")
                     .font(LfType.tiny).foregroundColor(c.muted).padding(.top, 4)
+                T("kWh from battery is the energy of the trips whose energy is known (from the car, or worked out from the battery %), so it can be lower than the electric km suggest.")
+                    .font(LfType.tiny).foregroundColor(c.muted)
             }
             oilCard(s)
                 .onAppear(perform: loadSinceOilChange)
