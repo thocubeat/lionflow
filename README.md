@@ -63,6 +63,17 @@ LionFlow updates itself. When a new version is ready, a popup shows what's new; 
 
 Automatic updates can be turned off under Settings › Driving data. The refresh button always works.
 
+### Let LionFlow run in the background
+
+Some features send commands to the car while LionFlow isn't open: LionFlow's own charge limit ("Stop at X %"), charging times, camp mode, the plug-in reminder and the notifications. Android's battery saving can stop or delay this, especially on Samsung, Xiaomi, Huawei, OnePlus and Oppo phones. For these features to work on time:
+
+- **Battery:** Settings › Apps › LionFlow › Battery › **Unrestricted** (on older Android: *Battery optimisation* › All apps › LionFlow › **Don't optimise**).
+- **Samsung:** also Settings › Battery › Background usage limits: make sure LionFlow isn't under *Sleeping apps* or *Deep sleeping apps*, or add it to **Never sleeping apps**.
+- **Xiaomi / Redmi / POCO:** also turn on **Autostart** for LionFlow, and set its battery saver to **No restrictions**.
+- **Recent apps:** on phones that close apps you swipe away, lock LionFlow in the recent apps list (often a padlock in the app's menu there).
+
+The names differ a little between phones. [dontkillmyapp.com](https://dontkillmyapp.com) shows the steps for most brands. The car's own limit (*Daily limit (car)* / *Full (trip) 100 %* on the Charging tab) is kept by the car itself and works without any of this.
+
 ## Charging log
 
 The Charging tab logs every charging session: when, from what % to what %, energy (kWh), duration, average and peak kW, AC or DC, and where.

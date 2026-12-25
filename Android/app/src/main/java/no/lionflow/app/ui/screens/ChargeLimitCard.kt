@@ -52,7 +52,7 @@ fun ChargeLimitCard(vm: AppViewModel, ui: UiState, s: AppSettings) {
         val carLimit = vm.supports(no.lionflow.app.api.RemoteControl.LIMIT, unsupported)
         Text("Car's limit", style = Type.small, color = c.muted)
         val current = when (st?.chargeType) { "Partial" -> "daily"; "Full" -> "trip"; else -> "" }
-        if (carLimit) Segmented(listOf("daily" to "Daily limit", "trip" to "Full (trip)"), current, Modifier.fillMaxWidth()) { v ->
+        if (carLimit) Segmented(listOf("daily" to "Daily limit (car)", "trip" to "Full (trip) 100 %"), current, Modifier.fillMaxWidth()) { v ->
             if (v != current && ui.commandInProgress == null && st != null)
                 confirm(if (v == "daily") "Use the car's daily charge limit" else "Charge to 100 % for a trip") { vm.setCarChargeLimit(v == "daily") }
         }

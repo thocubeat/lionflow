@@ -308,7 +308,7 @@ private struct CarLimitCard: View {
             T("Car's limit").font(LfType.small).foregroundColor(c.muted)
             // Hidden for cars that don't take it from an app.
             if carLimit {
-                Segmented(options: [("daily", "Daily limit"), ("trip", "Full (trip)")], selected: current, fill: true) { v in
+                Segmented(options: [("daily", "Daily limit (car)"), ("trip", "Full (trip) 100 %")], selected: current, fill: true) { v in
                     if v != current && ui.commandInProgress == nil && st != nil {
                         confirm(v == "daily" ? "Use the car's daily charge limit" : "Charge to 100 % for a trip") { model.setCarChargeLimit(v == "daily") }
                     }
