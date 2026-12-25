@@ -248,6 +248,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.phase == Phase.Ready) onUnlocked()
     }
 
+    /**
+     * A place opened with LionFlow from another app ("geo:" address): the trip planner opens with it as the
+     * destination. [words] are searched for when there are no coordinates.
+     */
+    fun openPlace(place: no.lionflow.app.plan.Place?, words: String?) {
+        viewModelScope.launch {
+            val near = _ui.value.myLat?.let { la -> _ui.value.myLon?.let { lo -> la to lo } } ?: _ui.value.status?.let { st -> st.lat?.let { la -> st.lon?.let { lo -> la to lo } } }
+            val to = place ?: words?.takeIf { it.isNotBlank() }?.let {
+                try { no.lionflow.app.plan.PlanApi.search(it, near?.first, near?.second, no.lionflow.app.ui.l10n.L10n.lang).firstOrNull() }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            }
+            if (to == null) { toast("No places found"); return@launch }
+            planner.to = to
+            planner.open = true
+            planner.editing = true
+            setTab(Tab.Map)
+        }
+    }
+
     /** A setting to scroll to and flash when the Settings tab opens (set by [openSetting]). */
     var focusSetting by androidx.compose.runtime.mutableStateOf<String?>(null)
 

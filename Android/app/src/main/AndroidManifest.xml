@@ -18,16 +18,19 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <!-- Android Auto: a drawing surface (for YouTube while parked) and the car's speed (to know it's parked) -->
+    <!-- Android Auto: navigation with a map, and the car's speed (to know it's parked) -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
     <uses-permission android:name="com.google.android.gms.permission.CAR_SPEED" />
     <uses-permission android:name="com.google.android.gms.permission.CAR_FUEL" />
 
-    <!-- Android Auto: a tapped fuel station is handed to Google Maps or Waze, so LionFlow needs to see if they're installed -->
+    <!-- Android Auto: a trip can be handed to Google Maps or Waze, so LionFlow needs to see if they're installed; and the phone's voice for the directions -->
     <queries>
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.waze" />
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
@@ -62,6 +65,28 @@
                 <data android:scheme="mymdssdk" android:host="oauth2redirect" />
                 <data android:scheme="mymopsdk" android:host="oauth2redirect" />
                 <data android:scheme="mymvxsdk" android:host="oauth2redirect" />
+            </intent-filter>
+            <!-- "Navigate to …", "find … nearby" and orders during the drive, from the assistant and other apps. In the car they
+                 go to LionFlowCarService; on the phone the trip planner opens with the place. -->
+            <intent-filter>
+                <action android:name="androidx.car.app.action.NAVIGATE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.NAVIGATE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo.action" />
             </intent-filter>
         </activity>
 
@@ -111,7 +136,7 @@
             android:name="com.google.android.gms.car.notification.SmallIcon"
             android:resource="@drawable/ic_notification" />
 
-        <!-- LionFlow in Android Auto: its own drawn screens + YouTube while parked. Navigation category only to get a drawing surface (and the driver's display). -->
+        <!-- LionFlow in Android Auto: turn-by-turn navigation (nav/), the car's own screens, and YouTube while parked. -->
         <service
             android:name=".car.LionFlowCarService"
             android:exported="true"
@@ -120,11 +145,15 @@
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
                 <category android:name="androidx.car.app.category.NAVIGATION" />
-                <!-- The driver's display behind the steering wheel, in cars whose Android Auto offers it (#48). -->
+                <!-- The map on the driver's display behind the steering wheel, in cars whose Android Auto offers it (#48). -->
                 <category android:name="androidx.car.app.category.FEATURE_CLUSTER" />
             </intent-filter>
         </service>
-
+        <!-- The navigation goes on while another app shows, with the next turn as a notification -->
+        <service
+            android:name=".nav.NavService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- Answers LionFlow on a Wear OS watch (same package + signing key only) -->
         <service

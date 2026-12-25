@@ -19,6 +19,8 @@ import no.lionflow.app.car.ui.MapView
 import no.lionflow.app.car.ui.Tone
 import no.lionflow.app.car.ui.TripModel
 import no.lionflow.app.car.ui.TripPaint
+import no.lionflow.app.nav.NavGuide
+import no.lionflow.app.nav.NavPoint
 import no.lionflow.app.plan.Place
 import no.lionflow.app.plan.Planner
 import no.lionflow.app.plan.SavedRoutes
@@ -45,7 +47,29 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
     }
 
     private val app = CarHub.app(carContext)
-    private val planner: Planner? = if (dest != null) Planner(lifecycleScope, app, { CarHub.status.value }, { CarHub.trips.value.orEmpty() }, { null }) else null
+    private val planner: Planner? = if (dest != null) Planner(lifecycleScope, app, ::statusHere, { CarHub.trips.value.orEmpty() }, { null }) else null
+
+    /** The car's status, placed where the phone (and so the car) is now: the car itself reports its position some minutes late. */
+    private fun statusHere(): no.lionflow.app.model.VehicleStatus? {
+        val st = CarHub.status.value ?: return null
+        val fix = ui.guard.fix.value?.takeIf { System.currentTimeMillis() - it.time < 60_000L } ?: return st
+        return st.copy(lat = fix.latitude, lon = fix.longitude)
+    }
+
+    /** Guides along this trip: by way of its charging stops and the places on the way, on the road that was planned. */
+    private fun drive() {
+        val r = route()
+        val end = destination() ?: return
+        if (r == null || r.lat.size < 2) { Drive.to(carContext, ui, listOf(NavPoint(end.first, end.second, end.third))); return }
+        val fix = ui.guard.fix.value; val st = CarHub.status.value
+        val at = SavedRoutes.live(carContext, r, fix?.latitude ?: st?.lat, fix?.longitude ?: st?.lon, null).at
+        fun idx(lat: Double, lon: Double): Int { var b = 0; var bd = Double.MAX_VALUE; for (i in r.lat.indices) { val d = no.lionflow.app.plan.Geo.km(lat, lon, r.lat[i], r.lon[i]); if (d < bd) { bd = d; b = i } }; return b }
+        val stops = r.stops.filter { it.idx > at }.map { it.idx to NavPoint(it.name, it.lat, it.lon, true, it.minutes) } +
+            planner?.planVias.orEmpty().map { v -> idx(v.lat, v.lon) to NavPoint(v.name, v.lat, v.lon) }.filter { it.first > at }
+        // A round trip ends where it began, not at the place it is named after.
+        val last = if (planner?.planRound == true || r.name.trimEnd().endsWith("⇄")) NavPoint(tr("Back to the start"), r.lat.last(), r.lon.last()) else NavPoint(end.first, end.second, end.third)
+        Drive.to(carContext, ui, stops.sortedBy { it.first }.map { it.second } + last, NavGuide.Line(r.lat, r.lon))
+    }
 
     /** The planned trip in the form the car screen shows, and the plan it was made from. */
     private var planned: SavedRoutes.Saved? = null
@@ -116,12 +140,12 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
                 CarHub.refresh(carContext, force = true)
             }
         }
-        // Driving there: LionFlow doesn't navigate, so this hands the destination to Google Maps / Waze.
+        // Sets off: LionFlow guides along this trip.
         // An icon, not a text: Android Auto turns down a text button in this strip, and it would be left out.
-        val go = destination()?.let { (name, la, lo) -> Btn(R.drawable.ic_car_navigate) { carContext.navigateTo(name, la, lo) } }
+        val go = destination()?.let { Btn(R.drawable.ic_car_navigate) { drive() } }
         // A trip planned here: its choices (route, round trip, battery levels) and saving it, as on the phone.
         val p = planner
-        val rest = if (p != null && p.plan != null) listOf(Btn(R.drawable.ic_car_tune) { screenManager.push(TripOptionsScreen(carContext, p)) }, refresh) else listOf(refresh)
+        val rest = if (p != null && p.plan != null) listOf(Btn(R.drawable.ic_car_tune) { screenManager.push(TripOptionsScreen(carContext, p, destination())) }, refresh) else listOf(refresh)
         return listOfNotNull(go) + rest
     }
 
@@ -133,13 +157,10 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
         return Triple(r.name, r.lat.last(), r.lon.last())
     }
 
-    /** Google Maps or Waze, whichever is on the phone: the button on the card hands the drive to it. */
-    private val navApp by lazy { carContext.navApp() }
-
     override fun tapped(key: String) {
         when (key) {
             TripPaint.RETRY -> planner?.go()
-            TripPaint.NAV -> destination()?.let { (name, la, lo) -> carContext.navigateTo(name, la, lo) }
+            TripPaint.NAV -> drive()
         }
     }
 
@@ -383,8 +404,7 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
             destName = if (r.name.trimEnd().endsWith("⇄")) "" else r.name.substringAfterLast("→ ").trim(), totalLabel = fmtDistance(r.totalKm, s),
             map = if (follow != null) followPic else mapPic, credit = if (CarMap.satellite(carContext)) CarMap.satelliteCredit(carContext) else CarMap.CREDIT,
             follow = follow,
-            // No button that hands the drive to another maps app: not supported.
-            navLabel = null,
+            navLabel = tr("Navigate"),
         )
     }
 

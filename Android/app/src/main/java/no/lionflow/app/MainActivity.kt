@@ -101,7 +101,16 @@ class MainActivity : FragmentActivity(), Platform {
         if (data.scheme in setOf("mymap", "mymacsdk", "mymdssdk", "mymopsdk", "mymvxsdk")) {
             intent.data = null // a sign-in code can only be used once
             vm.handleRedirect(data)
-        }
+        } else if (data.scheme == "geo") {
+            intent.data = null
+            // The planner is about the battery: with a car that burns fuel, the place goes on to the phone's maps app.
+            val type = vm.ui.value.status?.energyType
+            if (type == "Fuel" || type == "Hybrid") try {
+                startActivity(Intent(Intent.ACTION_VIEW, data).setPackage("com.google.android.apps.maps")); return
+            } catch (_: Exception) { }
+            val (place, words) = no.lionflow.app.car.parseNavigate(data)
+            vm.openPlace(place, words)
+        } else if (data.scheme == "geo.action") intent.data = null   // orders for a drive under way: only in the car
     }
 
     // ---------------- Platform ----------------

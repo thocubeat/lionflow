@@ -52,6 +52,9 @@ object CarHub {
     private var fuelLon = 0.0
     private var fuelBusy = false
 
+    /** Where the phone is, from its GPS, while Android Auto runs (the driver's display draws its map from this). */
+    val here = MutableStateFlow<android.location.Location?>(null)
+
     /** True while chargers or fuel stations are being looked up, so the list can say "Loading…" only then. */
     private val _placesLoading = MutableStateFlow(false)
     val placesLoading: StateFlow<Boolean> = _placesLoading

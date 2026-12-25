@@ -12,6 +12,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import no.lionflow.app.R
+import no.lionflow.app.nav.NavPoint
+import no.lionflow.app.nav.Navigator
 import no.lionflow.app.plan.PlanApi
 import no.lionflow.app.plan.Place
 import no.lionflow.app.ui.l10n.L10n
@@ -19,9 +21,28 @@ import no.lionflow.app.ui.l10n.tr
 
 /**
  * Search for a destination in the car, by the on-screen keyboard or the microphone button (as in Google Maps).
- * Picking a place plans the trip from where the car is, with its battery now, and shows it (see [TripScreen]).
+ * Picking a place plans the trip from where the car is, with its battery now, and shows it (see [TripScreen]); or,
+ * when that was asked for, starts the navigation there or adds it as a stop ([Goal]).
+ *
+ * With [only], a search that finds just one place goes straight on with it.
  */
-internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: String = "") : Screen(ctx) {
+internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: String = "", private val goal: Goal = Goal.PLAN, private val only: Boolean = false) : Screen(ctx) {
+    enum class Goal { PLAN, DRIVE, STOP }
+
+    companion object {
+        /** Goes on with a place that was picked or asked for. */
+        fun go(ctx: CarContext, ui: CarUi, p: Place, goal: Goal) {
+            val screens = ctx.getCarService(androidx.car.app.ScreenManager::class.java)
+            val point = NavPoint(p.name, p.lat, p.lon)
+            when {
+                goal == Goal.STOP && Navigator.active -> { Navigator.addStop(point); Drive.show(ctx, ui) }
+                // The plan is about the battery: a car that only burns fuel sets off at once.
+                goal == Goal.DRIVE || goal == Goal.STOP || CarHub.status.value?.energyType == "Fuel" -> Drive.to(ctx, ui, listOf(point))
+                else -> screens.push(TripScreen.plan(ctx, ui, p))
+            }
+        }
+    }
+
     private var query = ""
     private var results: List<Place> = emptyList()
     private var loading = false
@@ -36,9 +57,12 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
         job = lifecycleScope.launch {
             if (!now) delay(400)
             loading = true; invalidate()
-            val st = CarHub.status.value
-            results = try { PlanApi.search(q.trim(), st?.lat, st?.lon, L10n.lang) } catch (_: Exception) { emptyList() }
-            loading = false; invalidate()
+            // Near where the car is now: the phone's position when there is one, else where the car last reported to be.
+            val fix = ui.guard.fix.value; val st = CarHub.status.value
+            results = try { PlanApi.search(q.trim(), fix?.latitude ?: st?.lat, fix?.longitude ?: st?.lon, L10n.lang) } catch (_: Exception) { emptyList() }
+            loading = false
+            if (only && now && results.size == 1) { ui.safe("going there") { go(carContext, ui, results[0], goal) }; return@launch }
+            invalidate()
         }
     }
 
@@ -67,7 +91,7 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
         for ((p, ic) in shown.take(12)) {
             list.addItem(Row.Builder().setTitle(p.name.ifBlank { "—" }).apply { if (p.detail.isNotBlank()) addText(p.detail) }
                 .setImage(carContext.icon(ic))
-                .setOnClickListener { ui.safe("opening the trip") { screenManager.push(TripScreen.plan(carContext, ui, p)) } }.build())
+                .setOnClickListener { ui.safe("opening the trip") { go(carContext, ui, p, goal) } }.build())
         }
         val b = SearchTemplate.Builder(object : SearchTemplate.SearchCallback {
             override fun onSearchTextChanged(searchText: String) = search(searchText, false)

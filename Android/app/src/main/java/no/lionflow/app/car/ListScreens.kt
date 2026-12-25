@@ -207,7 +207,7 @@ internal class ChargerListScreen(ctx: CarContext, ui: CarUi) : ListScreen(ctx, u
             if (!isFuel && ch.points > 0) bits += tr("${ch.points} points")
             if (bits.isEmpty() && ch.address.isNotBlank()) bits += ch.address
             // A charger can be tapped: that plans the trip there, with the battery left on arrival.
-            // A fuel station too: the trip screen then has a button that starts Google Maps / Waze towards it.
+            // A car that only burns fuel sets off to a fuel station at once.
             ListModel.Row(if (isFuel) "f$i" else "c$i", ch.name, bits.joinToString(" · "), if (isFuel) R.drawable.ic_car_fuel else R.drawable.ic_car_charger,
                 lit = !isFuel && ch.maxKw >= 50, end = dist(ch)?.let { carShortDistance(it, s) } ?: "")
         }
@@ -223,14 +223,14 @@ internal class ChargerListScreen(ctx: CarContext, ui: CarUi) : ListScreen(ctx, u
 
     override fun picked(key: String) {
         val (ch, _) = listed.getOrNull(key.drop(1).toIntOrNull() ?: return) ?: return
-        screenManager.push(TripScreen.plan(carContext, ui, Place(ch.name, ch.address, ch.lat, ch.lon)))
+        TripSearchScreen.go(carContext, ui, Place(ch.name, ch.address, ch.lat, ch.lon), TripSearchScreen.Goal.PLAN)
     }
 }
 
 /**
- * Hands a place to a real navigation app in the car (Google Maps, Waze). LionFlow is itself listed as a navigation
- * app (only to get a drawing surface), so Android Auto may send the request back here: [MainSession] then starts the
- * navigation on the phone, which Android Auto shows on the car's screen.
+ * Hands a place to another navigation app in the car (Google Maps, Waze), when that is chosen. LionFlow is a
+ * navigation app itself, so Android Auto may send the request back here: [MainSession] then starts the navigation on
+ * the phone, which Android Auto shows on the car's screen.
  */
 private val NAV_APPS = listOf("com.google.android.apps.maps" to "Google Maps", "com.waze" to "Waze")
 

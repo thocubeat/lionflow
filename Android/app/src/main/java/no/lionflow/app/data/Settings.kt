@@ -63,6 +63,7 @@ data class AppSettings(
     val carActions: Boolean = true,     // remote actions from Android Auto
     val carVideo: Boolean = true,       // YouTube in Android Auto, only while parked
     val carVideoSync: Boolean = true,   // hold the picture back ~0.4 s so it lines up with the car's delayed audio
+    val clusterBattery: Boolean = false, // the driver's display shows the battery instead of the map
     val carPlain: Boolean = false,      // Android Auto's own tiles and lists instead of the drawn screens (cars without a touch screen)
     val carHidesPhone: Boolean = true,  // while Android Auto is connected, the phone shows only a note instead of the app
     val chargeLimitOn: Boolean = false, // LionFlow stops charging at chargeLimitPct
@@ -173,6 +174,7 @@ class SettingsStore internal constructor(private val p: SharedPreferences, priva
         timeFormat = p.getString("timeFormat", "system") ?: "system",
         carVideo = p.getBoolean("carVideo", true),
         carVideoSync = p.getBoolean("carVideoSync", true),
+        clusterBattery = p.getBoolean("clusterBattery", false),
         carPlain = p.getBoolean("carPlain", false),
         carHidesPhone = p.getBoolean("carHidesPhone", true),
         batteryKwh = p.getFloat("batteryKwh", 0f).toDouble(),
@@ -268,6 +270,7 @@ class SettingsStore internal constructor(private val p: SharedPreferences, priva
             .putString("timeFormat", s.timeFormat)
             .putBoolean("carVideo", s.carVideo)
             .putBoolean("carVideoSync", s.carVideoSync)
+            .putBoolean("clusterBattery", s.clusterBattery)
             .putBoolean("carPlain", s.carPlain)
             .putBoolean("carHidesPhone", s.carHidesPhone)
             .putFloat("batteryKwh", s.batteryKwh.toFloat())

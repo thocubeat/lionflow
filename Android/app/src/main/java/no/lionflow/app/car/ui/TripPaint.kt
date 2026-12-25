@@ -151,6 +151,13 @@ object TripPaint {
         return mtx
     }
 
+    /** Turns a map with the car at 0,0 so that [heading] points up, and lays it back on the screen part [box]. */
+    fun layBack(mtx: Matrix, box: RectF, heading: Float) {
+        mtx.postRotate(-heading)
+        val (src, dst) = tiltQuad(box)
+        mtx.postConcat(Matrix().apply { setPolyToPoly(src, 0, dst, 0, 4) })
+    }
+
     /** The ground around the car (picture pixels, the car at 0,0) and where it lands on the screen in 3D. */
     private fun tiltQuad(box: RectF): Pair<FloatArray, FloatArray> {
         val w = box.width(); val h = box.height()
@@ -346,7 +353,7 @@ object TripPaint {
     }
 
     /** The speed in a round dial: the number large, the unit under it, and a thin arc that fills up to 130 km/h. */
-    private fun speedDial(c: Canvas, k: Kit, cx: Float, cy: Float, r: Float, speed: Int, unit: String) {
+    internal fun speedDial(c: Canvas, k: Kit, cx: Float, cy: Float, r: Float, speed: Int, unit: String) {
         val u = k.u; val pal = k.pal
         c.drawCircle(cx, cy, r + 0.5f * u, k.fill(Kit.alpha(pal.bg, 0.55f)))
         c.drawCircle(cx, cy, r, k.fill(Kit.alpha(pal.card, 0.96f)))

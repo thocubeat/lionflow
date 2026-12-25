@@ -64,7 +64,7 @@ class ParkGuard(private val ctx: CarContext) {
             gpsAt = now
             gpsSpeed = if (l.hasSpeed()) l.speed else null
             gpsGood = l.hasSpeed() && l.accuracy < 25f && (!l.hasSpeedAccuracy() || l.speedAccuracyMetersPerSecond < 2f)
-            if (l.accuracy < 100f) _fix.value = l
+            if (l.accuracy < 100f) { _fix.value = l; CarHub.here.value = l }
             val still = l.hasSpeed() && l.speed < 1f && l.accuracy < 50f
             if (still) { if (gpsStillSince == 0L) gpsStillSince = now } else gpsStillSince = 0L
             update()

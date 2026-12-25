@@ -125,6 +125,8 @@ internal abstract class DrawnScreen(ctx: CarContext, protected val ui: CarUi) : 
 
     /** Buttons over the map, at the side (zoom, 3D), for screens that show one. At most four. */
     protected open fun mapButtons(): List<Btn> = emptyList()
+    /** What else goes on Android Auto's own cards: the next turn and the time of arrival, on the navigation screen. */
+    protected open fun cards(t: NavigationTemplate.Builder) {}
     protected abstract fun draw(c: Canvas, k: Kit, pressed: String?, hits: MutableList<Hit>)
     protected abstract fun tapped(key: String)
 
@@ -217,6 +219,7 @@ internal abstract class DrawnScreen(ctx: CarContext, protected val ui: CarUi) : 
             }
             t.setMapActionStrip(m.build())
         } else if (full && swipes) t.setMapActionStrip(ActionStrip.Builder().addAction(Action.PAN).build())
+        try { cards(t) } catch (e: Exception) { ui.log("cards of ${javaClass.simpleName}", e) }
         return t.build()
     }
 }

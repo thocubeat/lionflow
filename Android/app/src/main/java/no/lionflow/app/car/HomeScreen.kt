@@ -178,6 +178,7 @@ internal class HomeScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
 
     override fun tapped(key: String) {
         when (key) {
+            "nav" -> Drive.show(carContext, ui)
             "plan" -> screenManager.push(TripSearchScreen(carContext, ui))
             "chargers" -> screenManager.push(ChargerListScreen(carContext, ui))
             "saved" -> screenManager.push(SavedListScreen(carContext, ui))
@@ -218,8 +219,9 @@ internal class HomeScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
         // Which tiles and lines are shown is chosen on the phone (Settings → Home screens → Android Auto).
         val hidden = no.lionflow.app.data.HomeLayout.hidden(s.carHidden)
         val tiles = ArrayList<HomeModel.Tile>()
-        // Planning is about the battery: not for cars that only burn fuel.
-        if (!fuelOnly && "plan" !in hidden) tiles += HomeModel.Tile("plan", tr("Plan a trip"), tr("Battery % on arrival"), R.drawable.ic_car_search)
+        // Planning is about the battery: a car that only burns fuel is guided to the place at once.
+        if ("plan" !in hidden) tiles += if (fuelOnly) HomeModel.Tile("plan", tr("Navigate"), tr("Search for a place"), R.drawable.ic_car_search)
+            else HomeModel.Tile("plan", tr("Plan a trip"), tr("Battery % on arrival"), R.drawable.ic_car_search)
         if ("chargers" !in hidden) tiles += HomeModel.Tile("chargers", tr(if (fuelOnly) "Fuel stations" else if (st?.energyType == "Hybrid") "Chargers & fuel" else "Chargers"), tr("Nearest first"),
             if (fuelOnly) R.drawable.ic_car_fuel else R.drawable.ic_car_charger)
         val saved = if (SavedRoutes.fromPlay(carContext) && "saved" !in hidden) SavedRoutes.all(carContext) else emptyList()
@@ -230,6 +232,8 @@ internal class HomeScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
         if ("info" !in hidden) tiles += HomeModel.Tile("info", tr("Car Info"), st?.odometerKm?.let { fmtDistance(it, s) } ?: tr("Details from the car"), R.drawable.ic_car_gauge)
         // In the order chosen on the phone; "Switch car" stays last.
         val arranged = tiles.sortedBy { no.lionflow.app.data.HomeLayout.rank(no.lionflow.app.data.HomeLayout.CAR, s.carOrder, it.key) }.toMutableList()
+        // The drive under way comes first, whatever else is chosen.
+        no.lionflow.app.nav.Navigator.state.value?.takeIf { it.active }?.let { n -> arranged.add(0, HomeModel.Tile("nav", tr("Navigation"), n.dest.name, R.drawable.ic_car_navigate, true)) }
         if (several) arranged += HomeModel.Tile("switch", tr("Switch car"), s.carName, R.drawable.ic_car_switch)
 
         // The speed in its own dial, as big as the battery (unless turned off under Home screens → Android Auto).

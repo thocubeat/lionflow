@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
  * The trip's choices in the car, as on the phone after a destination is picked: which route, a round trip, how low
  * the battery may get and what to charge to, and saving the trip.
  */
-internal class TripOptionsScreen(ctx: CarContext, private val p: Planner) : Screen(ctx) {
+internal class TripOptionsScreen(ctx: CarContext, private val p: Planner, private val dest: Triple<String, Double, Double>? = null) : Screen(ctx) {
     init {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -67,6 +67,9 @@ internal class TripOptionsScreen(ctx: CarContext, private val p: Planner) : Scre
             .setOnClickListener { screenManager.push(PctChoice(carContext, tr("Charge to"), listOf(70, 80, 90, 100), p.targetPct) { p.setTarget(it) }) }.build())
         if (p.plan?.ok == true) list.addItem(Row.Builder().setTitle(tr("Save trip")).setBrowsable(true)
             .setOnClickListener { screenManager.push(SaveChoice(carContext, p)) }.build())
+        // For those who would rather be guided by another app.
+        val other = carContext.navApp()
+        if (other != null && dest != null) list.addItem(Row.Builder().setTitle(tr("Navigate in $other")).setOnClickListener { carContext.navigateTo(dest.first, dest.second, dest.third) }.build())
         val title = tr("Trip options") + (p.busy?.let { " · " + tr(it) } ?: "")
         return ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK).setSingleList(list.build()).build()
     }

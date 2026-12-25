@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import no.lionflow.app.R
 import no.lionflow.app.model.ChargePower
+import no.lionflow.app.nav.Navigator
 import no.lionflow.app.ui.fmtDistance
 import no.lionflow.app.ui.fmtTemp
 
@@ -101,24 +102,68 @@ internal fun parseNavigate(uri: android.net.Uri?): Pair<no.lionflow.app.plan.Pla
     return place(m.groupValues[1].toDouble(), m.groupValues[2].toDouble(), "") to null
 }
 
+/** A setting in a "navigate to …" address: "intent" in "geo:0,0?q=Oslo&intent=add_a_stop". Null when it isn't there. */
+internal fun navigateParam(uri: android.net.Uri, name: String): String? =
+    uri.encodedSchemeSpecificPart.orEmpty().substringAfter('?', "").split('&').firstOrNull { it.startsWith("$name=") }
+        ?.substring(name.length + 1)?.let { android.net.Uri.decode(it) }?.trim()?.ifEmpty { null }
+
 class MainSession : Session() {
     private var ui: CarUi? = null
 
-    /**
-     * A "navigate to …" request (from the assistant, or from another app in the car) comes to LionFlow because it is
-     * listed as a navigation app. LionFlow doesn't navigate: it plans the trip there, or searches for the words.
-     */
-    private fun navigate(intent: Intent) {
+    private var link: NavLink? = null
+
+    /** What another app or the assistant asks of a navigation app: drive somewhere, find something, or do something with the drive. */
+    private fun asked(intent: Intent) {
         val ui = ui ?: return
-        ui.safe("navigate request") {
-            val (place, words) = parseNavigate(intent.data)
-            // LionFlow's own "drive to this fuel station" came back here instead of reaching Google Maps / Waze.
-            if (place != null && CarHub.bouncedHandoff(place.lat, place.lon)) { navigateOnPhone(place); return@safe }
-            val sm = carContext.getCarService(androidx.car.app.ScreenManager::class.java)
+        val uri = intent.data ?: return
+        val action = intent.action
+        if (action != CarContext.ACTION_NAVIGATE && action != Intent.ACTION_VIEW) return
+        ui.safe("request ${uri.scheme}") {
             when {
-                place != null -> { sm.popToRoot(); sm.push(TripScreen.plan(carContext, ui, place)) }
-                !words.isNullOrBlank() -> { sm.popToRoot(); sm.push(TripSearchScreen(carContext, ui, words)) }
+                uri == no.lionflow.app.nav.NavService.OPEN -> if (Navigator.state.value != null) Drive.show(carContext, ui)
+                uri.scheme.orEmpty().startsWith("geo.action") -> command(ui, uri)
+                else -> navigate(ui, uri, action == Intent.ACTION_VIEW)
             }
+        }
+    }
+
+    /** "Navigate to …", "add a stop at …", "directions to …", or "find … nearby" ([search]). */
+    private fun navigate(ui: CarUi, uri: android.net.Uri, search: Boolean) {
+        val (place, words) = parseNavigate(uri)
+        // LionFlow's own hand-over to Google Maps / Waze came back here instead of reaching it.
+        if (place != null && CarHub.bouncedHandoff(place.lat, place.lon)) { navigateOnPhone(place); return }
+        val sm = carContext.getCarService(androidx.car.app.ScreenManager::class.java)
+        val want = navigateParam(uri, "intent") ?: "navigation"
+        navigateParam(uri, "avoid")?.let { a -> for (w in "thf") if (w in a) Navigator.setAvoid(carContext, w, true) }
+        val goal = when {
+            want == "add_a_stop" && Navigator.active -> TripSearchScreen.Goal.STOP
+            want == "directions" -> TripSearchScreen.Goal.PLAN
+            else -> TripSearchScreen.Goal.DRIVE
+        }
+        when {
+            place != null -> TripSearchScreen.go(carContext, ui, place, goal)
+            !words.isNullOrBlank() -> { sm.popToRoot(); sm.push(TripSearchScreen(carContext, ui, words, goal, only = !search)) }
+        }
+    }
+
+    /** What can be asked for during the drive ("mute", "avoid tolls", "when do we arrive"). Says so when it is something LionFlow can't do. */
+    private fun command(ui: CarUi, uri: android.net.Uri) {
+        val act = navigateParam(uri, "act") ?: return
+        val sm = carContext.getCarService(androidx.car.app.ScreenManager::class.java)
+        fun nav(): NavScreen? { if (Navigator.state.value == null) return null; Drive.show(carContext, ui); return sm.top as? NavScreen }
+        fun say(text: String) = CarToast.makeText(carContext, text, CarToast.LENGTH_LONG).show()
+        when (act) {
+            "exit_navigation" -> Navigator.stop()
+            "mute" -> { Navigator.setVoice(carContext, false); say(tr("Voice guidance off")) }
+            "unmute" -> { Navigator.setVoice(carContext, true); say(tr("Voice guidance on")) }
+            "avoid_tolls", "allow_tolls" -> Navigator.setAvoid(carContext, 't', act.startsWith("avoid"))
+            "avoid_highways", "allow_highways" -> Navigator.setAvoid(carContext, 'h', act.startsWith("avoid"))
+            "avoid_ferries", "allow_ferries" -> Navigator.setAvoid(carContext, 'f', act.startsWith("avoid"))
+            "route_overview" -> nav()?.overview() ?: say(tr("No navigation is running"))
+            "follow_mode" -> nav()?.follow() ?: say(tr("No navigation is running"))
+            "show_satellite", "hide_satellite" -> CarMap.setSatellite(carContext, act.startsWith("show"))
+            "go_back" -> if (sm.stackSize > 1) sm.pop()
+            else -> say(navAnswer(carContext, act) ?: tr(if (Navigator.active) "LionFlow can't do that" else "No navigation is running"))
         }
     }
 
@@ -139,9 +184,7 @@ class MainSession : Session() {
         CarHub.say("Choose Google Maps as the navigation app in Android Auto")
     }
 
-    override fun onNewIntent(intent: Intent) {
-        if (intent.action == CarContext.ACTION_NAVIGATE) navigate(intent)
-    }
+    override fun onNewIntent(intent: Intent) = asked(intent)
 
     /** Day or night in the car changed: the drawn screens follow (unless a look was chosen with the sun / moon button). */
     override fun onCarConfigurationChanged(newConfiguration: android.content.res.Configuration) {
@@ -154,8 +197,14 @@ class MainSession : Session() {
         val ui = CarUi(carContext)
         this.ui = ui
         lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-            override fun onCreate(owner: androidx.lifecycle.LifecycleOwner) { ui.guard.start(); ui.surface.start() }
+            override fun onCreate(owner: androidx.lifecycle.LifecycleOwner) {
+                ui.guard.start(); ui.surface.start()
+                link = NavLink(carContext) { what, e -> ui.log(what, e) }.also { it.open() }
+            }
             override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) {
+                // Android Auto is gone: the guidance ends, and can be taken up again when it is back.
+                link?.close(); link = null
+                Navigator.endTestDrive(); Navigator.stop(resumable = true)
                 ui.guard.stop(); ui.surface.close()
                 owner.lifecycle.removeObserver(this)   // a session that is started again gets a new set
             }
@@ -168,7 +217,13 @@ class MainSession : Session() {
         no.lionflow.app.plan.SavedRoutes.preload(carContext)
         CarHub.refresh(carContext)
         CarHub.loadTrips(carContext)
-        if (intent.action == CarContext.ACTION_NAVIGATE) android.os.Handler(android.os.Looper.getMainLooper()).post { navigate(intent) }
+        // What the app was opened for comes on top of the start screen; else the drive that was cut short is offered again.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (intent.data != null && (intent.action == CarContext.ACTION_NAVIGATE || intent.action == Intent.ACTION_VIEW)) asked(intent)
+            else Navigator.unfinished(carContext)?.let { left ->
+                ui.safe("the drive before") { carContext.getCarService(androidx.car.app.ScreenManager::class.java).push(NavResumeScreen(carContext, ui, left)) }
+            }
+        }
         // LionFlow draws its own screens, which are tapped on. With "Plain lists in the car" on (for a car without a
         // touch screen), Android Auto's own tiles and lists are used. Without a car account the sample car is shown.
         return if (!ui.plain) HomeScreen(carContext, ui) else OverviewScreen(carContext, ui)
@@ -257,6 +312,7 @@ internal class OverviewScreen(ctx: CarContext, private val ui: CarUi) : LiveScre
 
         // Order: doors, odometer, service, trips (4th), chargers, YouTube (last).
         // Trips and chargers are green, YouTube red. If the car shows fewer tiles, the status tiles go first.
+        Navigator.state.value?.takeIf { it.active }?.let { n -> tile(0, "Navigation", n.dest.name, R.drawable.ic_car_navigate, lion) { Drive.show(carContext, ui) } }
         tile(4, CarHub.doorsLine(st), CarHub.updatedLine(), R.drawable.ic_car_lock) { refreshAll() }
         tile(5, st.odometerKm?.let { fmtDistance(it, s) } ?: "Odometer", "Total driven", R.drawable.ic_car_gauge)
         tile(6, "Service", serviceLine(st, s), R.drawable.ic_car_refresh)
@@ -274,7 +330,7 @@ internal class OverviewScreen(ctx: CarContext, private val ui: CarUi) : LiveScre
                 }
             }
         }
-        if (st.energyType != "Fuel") tile(2, "Plan a trip", "Battery % on arrival", R.drawable.ic_car_search, lion) { screenManager.push(TripSearchScreen(carContext, ui)) }
+        tile(2, if (st.energyType == "Fuel") "Navigate" else "Plan a trip", if (st.energyType == "Fuel") "Search for a place" else "Battery % on arrival", R.drawable.ic_car_search, lion) { screenManager.push(TripSearchScreen(carContext, ui)) }
         if (no.lionflow.app.plan.SavedRoutes.fromPlay(carContext)) {
             val saved = no.lionflow.app.plan.SavedRoutes.all(carContext)
             if (saved.isNotEmpty()) tile(3, "Saved routes", if (saved.size == 1) saved[0].name else "${saved.size} routes", R.drawable.ic_car_route, lion) {

@@ -66,11 +66,16 @@ internal object CarMap {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
+    /** The tests draw their own map here, so none is fetched. */
+    @androidx.annotation.VisibleForTesting
+    internal var drawnTile: ((z: Int, x: Int, y: Int) -> Bitmap?)? = null
+
     /**
      * One map tile from OpenStreetMap's own tile server (no key needed; used as its tile policy asks: the app named in
      * the User-Agent, tiles kept on the phone for 30 days, only what is shown is fetched).
      */
     private fun tile(ctx: Context, z: Int, x: Int, y: Int, satellite: Boolean = false): Bitmap? {
+        drawnTile?.let { return it(z, x, y) }
         val key = (if (satellite) "sat/" else "") + "$z/$x/$y"
         mem.get(key)?.let { return it }
         val dir = File(ctx.cacheDir, "car-tiles/${if (satellite) "sat" else "osm"}/$z/$x").apply { mkdirs() }

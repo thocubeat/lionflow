@@ -26,12 +26,16 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import no.lionflow.app.R
+import no.lionflow.app.car.ui.Kit
+import no.lionflow.app.car.ui.Stage
+import no.lionflow.app.nav.Navigator
 import no.lionflow.app.ui.fmtDistance
 
 /**
  * LionFlow on the driver's display behind the steering wheel (#48), for cars whose Android Auto lets navigation apps
- * show something there. The driver's display only takes a picture LionFlow draws itself: the time, the battery % with
- * a bar and the range, large and plain. Cars that don't offer it never ask for this session, so nothing changes there.
+ * show something there: the map around the car, with the route while navigating (the car itself adds the next turn).
+ * With "Battery on the driver's display" on in Settings it shows the time, the battery % with a bar and the range
+ * instead, large and plain. Cars that don't offer it never ask for this session, so nothing changes there.
  */
 internal class ClusterSession : Session() {
     override fun onCreateScreen(intent: Intent): Screen = ClusterScreen(carContext)
@@ -41,9 +45,17 @@ internal class ClusterScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private var container: SurfaceContainer? = null
     private var visible: Rect? = null
     private val main = Handler(Looper.getMainLooper())
-    /** The clock moves on: drawn again every 20 seconds while the screen is on. */
+    private val icons = CarIcons(ctx)
+    private val map = NavMap(ctx, lifecycleScope, { what, e -> log(what, e) }) { main.post { draw() } }
+    private val battery: Boolean get() = CarHub.app(carContext).settings.value.clusterBattery
+
+    /** Drawn again while the screen is on: the map often as the car moves, the clock every 20 seconds. */
     private val tick = object : Runnable {
-        override fun run() { draw(); main.postDelayed(this, 20_000) }
+        override fun run() {
+            draw()
+            val moving = (Navigator.pos.value?.speed ?: CarHub.here.value?.speed?.toDouble() ?: 0.0) > 1.0
+            main.postDelayed(this, if (battery) 20_000L else if (moving) 150L else 2_000L)
+        }
     }
 
     private fun log(what: String, e: Throwable?) {
@@ -56,8 +68,8 @@ internal class ClusterScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         log("shown", null)
         CarHub.refresh(ctx)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) { main.removeCallbacks(tick); main.post(tick) }
-            override fun onStop(owner: LifecycleOwner) { main.removeCallbacks(tick) }
+            override fun onStart(owner: LifecycleOwner) { map.on = true; main.removeCallbacks(tick); main.post(tick) }
+            override fun onStop(owner: LifecycleOwner) { map.on = false; main.removeCallbacks(tick) }
             override fun onDestroy(owner: LifecycleOwner) {
                 main.removeCallbacks(tick)
                 try { carContext.getCarService(AppManager::class.java).setSurfaceCallback(null) } catch (_: Exception) { }
@@ -86,8 +98,18 @@ internal class ClusterScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         val s = sc.surface ?: return
         if (!s.isValid || sc.width <= 0 || sc.height <= 0) return
         val c = try { s.lockCanvas(null) } catch (e: Exception) { log("couldn't draw", e); return }
-        try { paint(c, sc.width, sc.height) } catch (e: Throwable) { log("drawing", e) }
+        try { if (battery) paint(c, sc.width, sc.height) else paintMap(c, sc) } catch (e: Throwable) { log("drawing", e) }
         finally { try { s.unlockCanvasAndPost(c) } catch (_: Exception) { } }
+    }
+
+    /** Only the map (as Android Auto asks of the driver's display): the area around the car, and the route when there is one. */
+    private fun paintMap(c: Canvas, sc: SurfaceContainer) {
+        val st = Stage(sc.width, sc.height, sc.dpi, visible, visible, 0, 0)
+        val free = visible?.takeIf { it.width() > sc.width / 4 && it.height() > sc.height / 4 } ?: Rect(0, 0, sc.width, sc.height)
+        val here = Navigator.pos.value?.takeIf { Navigator.active } ?: CarHub.here.value?.let { l ->
+            Navigator.Pos(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing() && l.speed > 1.5f) l.bearing.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000L)
+        } ?: CarHub.status.value?.let { s -> s.lat?.let { la -> s.lon?.let { lo -> Navigator.Pos(la, lo, null, null, 50.0, 0L) } } }
+        map.draw(c, Kit(CarTheme.refresh(carContext), st, icons), RectF(0f, 0f, sc.width.toFloat(), sc.height.toFloat()), RectF(free), Navigator.state.value, here, false)
     }
 
     private fun paint(c: Canvas, w: Int, h: Int) {
