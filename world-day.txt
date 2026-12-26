@@ -1,0 +1,4 @@
+live after 8790 ms, 36 pictures drawn, 37 shown
+3D world on: 1280x720, level 1, after 8.6 s, Android Emulator OpenGL ES Translator (Google SwiftShader)
+3D world: 276 ms a picture, now level 0 at 100 %
+3D world: 249 ms a picture, now level 0 at 65 %
