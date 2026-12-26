@@ -14,6 +14,8 @@ import no.lionflow.app.api.Http
 import no.lionflow.app.car.ui.MapView
 import okhttp3.Request
 import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
@@ -93,15 +95,28 @@ internal object CarMap {
                 maptilerRefused(ctx)
                 got = fetch(address(ESRI_TILES))
             }
-            got.second?.also { try { file.writeBytes(it) } catch (_: Exception) { } }
+            // Written beside it first: another thread may be reading the same picture.
+            got.second?.also { try { val part = File.createTempFile("tile", null, dir); part.writeBytes(it); if (!part.renameTo(file)) part.delete() } catch (_: Exception) { } }
         } catch (_: Exception) { if (file.exists()) file.readBytes() else null }
         val b = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: return null
         mem.put(key, b)
         return b
     }
 
-    /** One satellite picture, for the 3D world. */
-    fun photo(ctx: Context, z: Int, x: Int, y: Int): Bitmap? = tile(ctx, z, x, y, satellite = true)
+    private fun pool(n: Int) = Executors.newFixedThreadPool(n) { r -> Thread(r, "lionflow-tiles").apply { isDaemon = true } }
+    private val six by lazy { pool(6) }
+    /** OpenStreetMap asks for no more than two at a time. */
+    private val two by lazy { pool(2) }
+
+    /** Several tiles (zoom, x, y), some at the same time, each given to [use] as it comes. Only a few are held in memory at once. */
+    fun tiles(ctx: Context, list: List<Triple<Int, Int, Int>>, satellite: Boolean, use: (Int, Bitmap) -> Unit) {
+        val pool = if (satellite) six else two; var at = 0
+        for (some in list.chunked(if (satellite) 12 else 6)) {
+            val jobs = some.map { q -> pool.submit(Callable { tile(ctx, q.first, q.second, q.third, satellite) }) }
+            try { for (j in jobs) { val b = try { j.get() } catch (_: java.util.concurrent.ExecutionException) { null }; if (b != null) use(at, b); at++ } }
+            finally { jobs.forEach { it.cancel(false) } }
+        }
+    }
 
     /** OpenStreetMap's map is light and colourful: toned down for the light look, turned dark for the dark look. */
     private fun look(dark: Boolean): ColorMatrixColorFilter {
@@ -136,9 +151,9 @@ internal object CarMap {
             colorFilter = if (!satellite) look(dark) else if (dark) ColorMatrixColorFilter(ColorMatrix().apply { setScale(0.78f, 0.78f, 0.78f, 1f) }) else null
         }
         var any = false
-        for (ty in ty0..ty1) for (tx in tx0..tx1) {
-            val b = tile(ctx, z, ((tx % n) + n) % n, ty, satellite) ?: continue
-            any = true
+        val places = (ty0..ty1).flatMap { ty -> (tx0..tx1).map { it to ty } }
+        tiles(ctx, places.map { (tx, ty) -> Triple(z, ((tx % n) + n) % n, ty) }, satellite) { i, b ->
+            any = true; val (tx, ty) = places[i]
             val l = ((tx.toDouble() / n - x0) / (x1 - x0) * w).toFloat(); val r = (((tx + 1).toDouble() / n - x0) / (x1 - x0) * w).toFloat()
             val t = ((ty.toDouble() / n - y0) / (y1 - y0) * h).toFloat(); val bo = (((ty + 1).toDouble() / n - y0) / (y1 - y0) * h).toFloat()
             c.drawBitmap(b, Rect(0, 0, b.width, b.height), RectF(l, t, r, bo), p)

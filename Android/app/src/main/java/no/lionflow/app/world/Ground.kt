@@ -21,6 +21,8 @@ interface Source {
     fun photo(z: Int, x: Int, y: Int, n: Int): IntArray?
     /** Fetches what will soon be needed of a tile, so it is there in time. */
     fun warm(z: Int, x: Int, y: Int) {}
+    /** What building a tile needs from the net, in parts that can be fetched at the same time. */
+    fun parts(z: Int, x: Int, y: Int): List<() -> Unit> = emptyList()
 }
 
 /** The flat map of the world: 0–1 from west to east and from north to south. */

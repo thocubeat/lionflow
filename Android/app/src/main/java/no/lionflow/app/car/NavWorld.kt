@@ -56,6 +56,8 @@ internal class NavWorld(private val ctx: Context, private val log: (String, Thro
 
     /** The world can be seen: nothing else needs to draw a map. */
     val live: Boolean get() = stage?.live == true
+    /** It will most likely be there in a moment: no use fetching a flat map meanwhile. */
+    val soon: Boolean get() = stage.let { it != null && !it.live && !it.failed && SystemClock.elapsedRealtime() - it.made < 3_000 }
 
     /** How many pictures have been drawn. */
     @Volatile var drawn = 0; private set
@@ -111,6 +113,8 @@ internal class NavWorld(private val ctx: Context, private val log: (String, Thro
      */
     private inner class Stage(c: Context) : SurfaceView(c), SurfaceHolder.Callback {
         @Volatile var live = false
+        @Volatile var failed = false
+        val made = SystemClock.elapsedRealtime()
         @Volatile var held = false
         @Volatile private var now: Now? = null
         private val told = ConcurrentLinkedQueue<(World) -> Unit>()
@@ -168,7 +172,7 @@ internal class NavWorld(private val ctx: Context, private val log: (String, Thro
             private var proven = false
 
             override fun run() {
-                val before = tries(); tried(before + 1)
+                val before = tries(); tried(before + 1); started = SystemClock.elapsedRealtime()
                 try {
                     Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
                     Looper.prepare(); hands = Handler(Looper.myLooper()!!)
@@ -177,7 +181,7 @@ internal class NavWorld(private val ctx: Context, private val log: (String, Thro
                     world = World(PhoneGl, source, WorldArt(ctx), { what -> log("3D world: $what", null) }, workers = if (weak == 0) 1 else 2).also { it.level = level }
                     beat = Choreographer.getInstance().also { it.postFrameCallback(this) }
                     Looper.loop()
-                } catch (e: Throwable) { log("3D world", e) }
+                } catch (e: Throwable) { failed = true; log("3D world", e) }
                 finally { val failed = running; live = false; world?.close(); end(); if (!proven) tried(if (failed) before + 1 else before) }
             }
 
@@ -217,7 +221,7 @@ internal class NavWorld(private val ctx: Context, private val log: (String, Thro
 
             // ---------------- the pictures ----------------
 
-            private var last = 0L; private var n = 0
+            private var last = 0L; private var n = 0; private var started = 0L
             @Volatile private var idle = false
 
             override fun doFrame(at: Long) {
@@ -225,7 +229,7 @@ internal class NavWorld(private val ctx: Context, private val log: (String, Thro
                 val world = world ?: return; val a = now
                 val calm = a == null || held || (world.still && !world.waiting && n > 90)
                 // 30 pictures a second, at an even pace; 60 on phones that do it easily; a few when nothing moves.
-                val gap = when { calm -> 0L; hot >= 3 -> 48_000_000L; hot >= 2 || !fast -> 31_000_000L; else -> 15_000_000L }
+                val gap = when { calm || !world.ready -> 0L; hot >= 3 -> 48_000_000L; hot >= 2 || !fast -> 31_000_000L; else -> 15_000_000L }
                 if (calm) { idle = true; beat?.postFrameCallbackDelayed(this, 250) } else { idle = false; beat?.postFrameCallback(this) }
                 if (a == null || held || at - last < gap || w <= 0) return
                 last = at
@@ -242,7 +246,7 @@ internal class NavWorld(private val ctx: Context, private val log: (String, Thro
                 PhoneGl.finish()
                 val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
                 if (!EGL14.eglSwapBuffers(dpy, out)) throw IllegalStateException("the picture couldn't be shown (${EGL14.eglGetError()})")
-                if (world.ready && !live) { live = true; log("3D world on: ${w}x$h, level $level, ${GLES30.glGetString(GLES30.GL_RENDERER)}", null); post { seen() } }
+                if (world.ready && !live) { live = true; log("3D world on: ${w}x$h, level $level, after ${(SystemClock.elapsedRealtime() - started) / 100 / 10.0} s, ${GLES30.glGetString(GLES30.GL_RENDERER)}", null); post { seen() } }
                 n++; drawn++
                 if (n == 150) { proven = true; tried(0) }
                 if (Build.VERSION.SDK_INT >= 29 && t0 - checked > 10_000_000_000L) { checked = t0; hot = try { ctx.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0 } catch (_: Exception) { 0 } }
@@ -281,8 +285,12 @@ internal class WorldSource(private val ctx: Context) : Source {
         }.apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
 
-    /** From the phone when it is there and not too old, else from the net; an old one is better than none. Empty: the server has nothing there. */
-    private fun get(file: File, days: Int, vararg urls: String): ByteArray? {
+    private val locks = Array(64) { Any() }
+
+    /** From the phone when it is there and not too old, else from the net; an old one is better than none. Empty: the server has nothing there. Asked for twice at once, it is fetched once. */
+    private fun get(file: File, days: Int, vararg urls: String): ByteArray? = synchronized(locks[(file.path.hashCode() and 0x7fffffff) % locks.size]) { fetch(file, days, urls) }
+
+    private fun fetch(file: File, days: Int, urls: Array<out String>): ByteArray? {
         val age = if (file.exists()) System.currentTimeMillis() - file.lastModified() else Long.MAX_VALUE
         if (age < days * 86_400_000L) return file.readBytes()
         for (u in urls) try {
@@ -328,14 +336,24 @@ internal class WorldSource(private val ctx: Context) : Source {
         if (!h.exists()) height(z - 1, x / 2, y / 2)
     }
 
+    override fun parts(z: Int, x: Int, y: Int): List<() -> Unit> {
+        // The heights: for a near tile from the one it lies in and those beside it on its own side, for a far one all around.
+        val near = z >= 14; val dz = if (near) z - 1 else z; val hx = if (near) x / 2 else x; val hy = if (near) y / 2 else y
+        val dx = if (!near) listOf(0, -1, 1) else listOf(0, if (x % 2 == 0) -1 else 1); val dy = if (!near) listOf(0, -1, 1) else listOf(0, if (y % 2 == 0) -1 else 1)
+        val n = 1 shl dz
+        return dy.flatMap { j -> dx.map { i -> Pair((hx + i + n) % n, hy + j) } }.filter { it.second in 0 until n && !File(dir, "height/$dz/${it.first}/${it.second}.png").exists() }.map { (a, b) -> { height(dz, a, b); Unit } }
+    }
+
     override fun photo(z: Int, x: Int, y: Int, n: Int): IntArray? {
-        val more = if (z >= 14) 2 else 1
-        val k = 1 shl more; val out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888); val c = Canvas(out); val p = Paint(Paint.FILTER_BITMAP_FLAG); val s = n.toFloat() / k; var any = false
-        for (j in 0 until k) for (i in 0 until k) {
-            val b = CarMap.photo(ctx, z + more, x * k + i, y * k + j) ?: continue
-            any = true; c.drawBitmap(b, Rect(0, 0, b.width, b.height), RectF(i * s, j * s, (i + 1) * s, (j + 1) * s), p)
+        // As fine as the ground's picture is, and no finer.
+        val size = CarMap.satelliteTileSize(ctx); var more = 0; while (size shl more < n && more < 2) more++
+        val k = 1 shl more; val out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888); val c = Canvas(out); val p = Paint(Paint.FILTER_BITMAP_FLAG); val s = n.toFloat() / k; var got = 0
+        CarMap.tiles(ctx, List(k * k) { Triple(z + more, x * k + it % k, y * k + it / k) }, satellite = true) { at, b ->
+            val i = at % k; val j = at / k
+            got++; c.drawBitmap(b, Rect(0, 0, b.width, b.height), RectF(i * s, j * s, (i + 1) * s, (j + 1) * s), p)
         }
-        if (!any) return null
+        // With holes in it, the painted ground is better; what came is kept, so the next try takes little.
+        if (got < k * k) { out.recycle(); return null }
         val px = IntArray(n * n); out.getPixels(px, 0, n, 0, 0, n, n); out.recycle()
         // Red and blue change places for the graphics chip.
         for (i in px.indices) { val v = px[i]; px[i] = (v and 0xff00) or ((v shr 16) and 255) or ((v and 255) shl 16) }

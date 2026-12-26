@@ -120,6 +120,11 @@ void main() {
     n = normalize(n + vec3((a.gb - .5) * .28 * near + (b.rb - .5) * .22 + (tops.ga - .5) * 1.5 * wood, 0.));
     // Too steep for anything to grow.
     float steep = smoothstep(.80, .66, normalize(vN).z); col = mix(col, vec3(.20, .19, .175) * (.65 + b.r * .7), steep * .9);
+  } else {
+    // A satellite picture is coarse close by: given a grain of its own there, so it doesn't look washed out.
+    float near = exp(-dist / 75.); vec4 a = texture(uNoise, vL / 9.);
+    col *= 1. + ((a.r - .5) * .62 + (texture(uNoise, vL / 2.3).a - .5) * .62) * near;
+    n = normalize(n + vec3((a.gb - .5) * .26 * near, 0.));
   }
   float w = smoothstep(.42, .60, g.a);
   vec3 land = lit(col, vP, n);

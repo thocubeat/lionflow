@@ -129,6 +129,33 @@ class WorldTest {
     @Test fun glidesAlongTheRoute() { for (l in 0..World.MOST) drive(l, true) }
     @Test fun glidesWithoutARoute() = drive(1, false)
 
+    /** The satellite pictures take their time, and one of them never comes: the land and the way are there long before them. */
+    @Test fun showsTheLandBeforeTheSatellitePictures() {
+        val gate = java.util.concurrent.CountDownLatch(1); val asked = java.util.concurrent.atomic.AtomicInteger(); val near = java.util.Collections.synchronizedSet(HashSet<String>())
+        val slow = object : Source by source {
+            override fun photo(z: Int, x: Int, y: Int, n: Int): IntArray? { asked.incrementAndGet(); gate.await(); if (z == 11) return null; near += "$x/$y"; return IntArray(n * n) { 0x808080 } }
+        }
+        val laid = java.util.concurrent.atomic.AtomicInteger(); var photo = 0f
+        // The number of the setting that says a satellite picture is shown.
+        val gl = java.lang.reflect.Proxy.newProxyInstance(Gl::class.java.classLoader, arrayOf(Gl::class.java)) { _, m, v ->
+            if (m.name == "uniform1f" && v[0] == 77) { photo = v[1] as Float; if (photo > 0.5f) laid.incrementAndGet() }
+            when (m.returnType) { java.lang.Integer.TYPE -> if (m.name == "uniformAt" && v[1] == "uPhoto") 77 else 1; java.lang.Boolean.TYPE -> true; String::class.java -> ""; else -> null }
+        } as Gl
+        val said = ArrayList<String>(); val w = World(gl, slow, null, { synchronized(said) { said += it } })
+        w.level = 1; w.look = World.Look(true, true, false, 0xC8F560, 0xffffff, "suv"); w.size(1280, 720, 0f, 0f, 1280f, 720f); w.clock = 1_750_000_000_000L
+        w.moved(World.Pose(Merc.lat((ty + 0.5) / 16_384), Merc.lon((tx + 0.5) / 16_384), 90.0, 0.0, null, 0.0))
+        var t = 0.0
+        fun go(until: () -> Boolean) { for (i in 0 until 600) { t += 0.05; w.frame(t); if (until()) return; Thread.sleep(10) } }
+        go { w.ready && asked.get() > 0 }
+        assertTrue("the land is there first: $said", w.ready); assertEquals("and no satellite picture yet", 0, laid.get())
+        gate.countDown()
+        go { laid.get() > 0 }
+        assertTrue("then they are laid over it: $near, $said", laid.get() > 0)
+        val before = asked.get(); val from = t; while (t < from + 2.0) { t += 0.05; w.frame(t); Thread.sleep(2) }
+        assertTrue("one that doesn't come isn't asked for again and again: ${asked.get() - before}", asked.get() - before < 12)
+        w.close(); assertEquals(emptyList<String>(), said)
+    }
+
     @Test fun findsItsWayOnTheMap() {
         assertEquals(lat, Merc.lat(Merc.y(lat)), 1e-9); assertEquals(lon, Merc.lon(Merc.x(lon)), 1e-9)
         val l = World.Line(doubleArrayOf(lat, lat, lat + 0.01), doubleArrayOf(lon, lon + 0.01, lon + 0.01), doubleArrayOf(0.0, 491.0, 1604.0))

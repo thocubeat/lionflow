@@ -70,6 +70,19 @@ class RoadNet(size: Double) {
  */
 class TileData(val z: Int, val x: Int, val y: Int, val size: Double, val cells: Int, val heights: FloatArray) {
     var ground = IntArray(0); var groundN = 0
+    /** For a satellite picture that comes later: where the water is, and how dark the shadows on the ground are (255: none). */
+    var water: ByteArray? = null; var dim: ByteArray? = null
+    /** The satellite picture [p] with this tile's water and shadows, ready for the graphics chip. */
+    fun lay(p: IntArray): java.nio.ByteBuffer? {
+        val a = water ?: return null; if (p.size != a.size) return null
+        val k = dim
+        for (i in p.indices) {
+            var c = p[i]
+            if (k != null) { val s = k[i].toInt() and 255; if (s < 255) c = ((c and 255) * s / 255) or (((c ushr 8) and 255) * s / 255 shl 8) or (((c ushr 16) and 255) * s / 255 shl 16) }
+            p[i] = (c and 0xffffff) or ((a[i].toInt() and 255) shl 24)
+        }
+        return numbers(p)
+    }
     var roads = Verts(1 shl 14); private set
     var roadIdx = Idx(); private set
     var roadSplit = 0
@@ -211,7 +224,7 @@ class TileBuild(private val src: Source, private val dem: Dem, private val satel
         val m = if (raw.isEmpty()) null else Mvt.read(raw, WANT_FAR)
         paintLand(t, m, dots, null, null, null)
         m?.layers?.get("transportation")?.let { l ->
-            if (!satellite) {
+            run {
                 val r = Raster(t.groundN); t.ground.copyInto(r.px)
                 for (want in listOf("tertiary", "secondary", "primary", "trunk", "motorway")) for (f in l.features) {
                     if (f.type != Mvt.LINE || l.text(f, "class") != want || l.text(f, "brunnel") == "tunnel") continue
@@ -284,13 +297,12 @@ class TileBuild(private val src: Source, private val dem: Dem, private val satel
             // Piers and quays lie over the water.
             each("transportation") { l, f, k -> if (l.text(f, "class") == "pier") r.paint(f.parts, k, c(0x9C968A), 1f, 0) }
         }
-        if (satellite) src.photo(t.z, t.x, t.y, n)?.let { p -> for (i in p.indices) r.px[i] = (p[i] and 0xffffff) or (r.px[i] and (255 shl 24)) }
         t.ground = r.px; t.groundN = n
+        if (satellite) { t.water = ByteArray(r.px.size) { (r.px[it] ushr 24).toByte() }; if (bake != null) t.dim = ByteArray(r.px.size) { -1 } }
     }
 
     /** The ground is a little darker close to houses, as it is where less of the sky is seen. */
     private fun shadeByHouses(t: TileData, house: Mask, green: Mask) {
-        if (satellite) return
         if (house.b.all { it == 0.toByte() }) return
         val a = house.around(256, 1); val m = 64; val wide = house.around(m, max(1, (30.0 / t.size * m).toInt()))
         val n = t.groundN; val k1 = 1f / n
@@ -569,9 +581,11 @@ class TileBuild(private val src: Source, private val dem: Dem, private val satel
                 if (bake != null && lift < 1) fall(t, rings[0], l.extent, if (abs(height - 5) < 0.01) 6.0 else height)
             }
         }
-        shade?.let { sh -> for (i in t.ground.indices) if (sh.b[i] != 0.toByte()) t.ground[i] = shade(t.ground[i], 0.52) or (t.ground[i] and (255 shl 24)) }
+        shade?.let { sh -> for (i in t.ground.indices) if (sh.b[i] != 0.toByte()) darken(t, i, 0.52) }
         shade = null
     }
+
+    private fun darken(t: TileData, i: Int, k: Double) { t.ground[i] = shade(t.ground[i], k) or (t.ground[i] and (255 shl 24)); t.dim?.let { d -> d[i] = ((d[i].toInt() and 255) * k).toInt().toByte() } }
 
     private var shade: Mask? = null
     /** The shadow of a house on the ground: its outline moved away from the sun, and all it passes on the way. */
@@ -716,7 +730,7 @@ class TileBuild(private val src: Source, private val dem: Dem, private val satel
             for (y in (cy - r).toInt()..(cy + r).toInt()) for (x in (cx - r).toInt()..(cx + r).toInt()) {
                 if (x < 0 || y < 0 || x >= g || y >= g) continue
                 val d = hypot(x + 0.5 - cx, y + 0.5 - cy) / r; if (d >= 1) continue
-                val i = y * g + x; t.ground[i] = shade(t.ground[i], 1 - 0.42 * (1 - d * d)) or (t.ground[i] and (255 shl 24))
+                val i = y * g + x; darken(t, i, 1 - 0.42 * (1 - d * d))
             }
         }
     }

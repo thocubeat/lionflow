@@ -85,7 +85,7 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
     fun size(w: Int, h: Int, left: Float, top: Float, right: Float, bottom: Float) { this.w = w; this.h = h; fx0 = left; fx1 = right; fy0 = top; fy1 = bottom }
 
     /** True once the land around the car is there to be seen. */
-    var ready = false; private set
+    @Volatile var ready = false; private set
 
     // ---------------- programs and shapes that are always there ----------------
 
@@ -173,6 +173,9 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
         /** Sends the next part; true when all of it is there. */
         fun step(): Boolean { steps.removeFirstOrNull()?.invoke(); return steps.isEmpty() }
         var born = 0.0
+        /** A satellite picture lies on it; else when to ask for one ([Double.MAX_VALUE]: on its way). */
+        var photo = false; var photoAt = 0.0; var photoFails = 0
+        fun lay(px: ByteBuffer) { val old = map; map = texture(d.groundN, d.groundN, px, true); if (old != 0) gl.deleteTexture(old); photo = true; d.water = null; d.dim = null }
 
         inner class Many(val n: Int, val near: IntArray, val nearCount: Int, val far: IntArray?, val farCount: Int, val buffers: List<Int>, val at: IntArray?) {
             /** Draws the ones from number [from], [n] of them, close-up or simple. */
@@ -236,14 +239,21 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
     /** Fetches the road ahead long before it is needed, at its leisure. */
     private val fetcher: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "lionflow-fetch").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     private val workers: ExecutorService = Executors.newFixedThreadPool(workers) { r -> Thread(r, "lionflow-world").apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 1 } }
+    /** Several things from the net at the same time: waiting for one after the other is what takes the time. */
+    private val net: ExecutorService = Executors.newFixedThreadPool(if (workers < 2) 2 else 4) { r -> Thread(r, "lionflow-net").apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 1 } }
+    /** Lays the route on the roads, however much else there is to do. */
+    private val router: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "lionflow-route").apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 2 } }
     private val tiles = HashMap<Key, Tile>()
     private val asked = HashMap<Key, Double>()
     private val fails = HashMap<Key, Int>()
     private val made = ConcurrentLinkedQueue<Triple<Key, TileData?, Int>>()
-    private var round = 0
+    @Volatile private var round = 0
+    /** Satellite pictures ready to be laid over their tiles. */
+    private class Shot(val key: Key, val d: TileData, val px: ByteBuffer?)
+    private val shots = ConcurrentLinkedQueue<Shot>()
     /** Goes up with every tile that arrives, so what lies on the ground is laid out again. */
     private var changes = 0
-    private var closed = false
+    @Volatile private var closed = false
 
     private var coming: Pair<Key, Tile>? = null
     /** The land of the tiles there are, for the working threads too (a new list with every change). */
@@ -255,6 +265,9 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
 
     private fun build(k: Key, sat: Boolean, turn: Int, dots: Int, bake: DoubleArray?) {
         if (turn != round || closed) return
+        // Nothing is drawn until the land is there: then this may take what the phone has.
+        val calm = Thread.MIN_PRIORITY + 1; val want = if (ready) calm else Thread.NORM_PRIORITY
+        if (Thread.currentThread().priority != want) Thread.currentThread().priority = want
         val t = try { TileBuild(source, dem, sat, dots, bake).let { if (k.z == TileBuild.NEAR) it.near(k.x, k.y) else it.far(k.x, k.y) } }
             catch (e: Throwable) { log("tile ${k.z}/${k.x}/${k.y}: ${e.javaClass.simpleName} ${e.message}"); null }
         made += Triple(k, t, turn)
@@ -273,19 +286,24 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
             if (t == null) { fails.merge(k, 1, Int::plus); asked[k] = now + min(60.0, 3.0 * (fails[k] ?: 1)); continue }
             fails.remove(k); coming = k to Tile(t, k.z == TileBuild.NEAR)
         }
+        shots.poll()?.let { s ->
+            val t = tiles[s.key]
+            if (t != null && t.d === s.d) { if (s.px != null) t.lay(s.px) else { t.photoFails++; t.photoAt = now + min(60.0, 3.0 * t.photoFails) } }
+        }
         if (now - tended < 0.25 && !hasten) return
         tended = now
         val want = ArrayList<Pair<Key, Double>>()
+        fun gap(p: Double, lo: Int, n: Int) = max(max(lo.toDouble() / n - p, p - (lo + 1.0) / n), 0.0)
         fun look(z: Int, ahead: Double, reach: Double, most: Int) {
             val n = 1 shl z; val px = carX + sin(camHead) * ahead / metres; val py = carY - cos(camHead) * ahead / metres; val r = reach / metres
             val list = ArrayList<Pair<Key, Double>>()
             for (y in floor((py - r) * n).toInt()..floor((py + r) * n).toInt()) for (x in floor((px - r) * n).toInt()..floor((px + r) * n).toInt()) {
                 if (y < 0 || y >= n) continue
-                fun gap(p: Double, lo: Int) = max(max(lo.toDouble() / n - p, p - (lo + 1.0) / n), 0.0)
-                val d = min(hypot(gap(px, x), gap(py, y)), hypot(gap(carX, x), gap(carY, y)) * 1.4) * metres
+                val d = min(hypot(gap(px, x, n), gap(py, y, n)), hypot(gap(carX, x, n), gap(carY, y, n)) * 1.4) * metres
                 if (d < reach) list += Key(z, x, y) to d
             }
-            list.sortBy { it.second }; want += list.take(most)
+            // The one the car is on first of all.
+            list.sortWith(compareBy({ it.second }, { hypot(gap(carX, it.first.x, n), gap(carY, it.first.y, n)) })); want += list.take(most)
         }
         look(TileBuild.NEAR, 420.0, doubleArrayOf(420.0, 650.0, 900.0, 1050.0)[level], intArrayOf(4, 5, 7, 9)[level])
         look(TileBuild.FAR, 3000.0, doubleArrayOf(5_000.0, 8_000.0, 10_000.0, 12_000.0)[level], intArrayOf(2, 3, 5, 6)[level])
@@ -297,7 +315,17 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
             if (a != null && (a < 0 || a > now)) continue
             asked[k] = -1.0
             val sat = look.satellite; val turn = round; val dots = intArrayOf(256, 512, 1024, 1024)[level]; val bake = if (lite) doubleArrayOf(-sun[0] / sun[2], -sun[1] / sun[2]) else null
-            try { workers.execute { build(k, sat, turn, dots, bake) } } catch (_: Exception) { }
+            try {
+                for (part in source.parts(k.z, k.x, k.y)) net.execute { if (turn == round && !closed) try { part() } catch (_: Throwable) { } }
+                workers.execute { build(k, sat, turn, dots, bake) }
+            } catch (_: Exception) { }
+        }
+        // The land is drawn at once, as on a map; the satellite pictures are laid over it as they come, the closest first.
+        if (look.satellite) for ((k, _) in want) {
+            val t = tiles[k] ?: continue
+            if (t.photo || now < t.photoAt || t.d.water == null) continue
+            t.photoAt = Double.MAX_VALUE; val d = t.d; val turn = round
+            try { net.execute { if (turn == round && !closed) shots += Shot(k, d, try { source.photo(k.z, k.x, k.y, d.groundN)?.let { d.lay(it) } } catch (e: Throwable) { if (!closed) log("photo ${k.z}/${k.x}/${k.y}: ${e.javaClass.simpleName} ${e.message}"); null }) } } catch (_: Exception) { }
         }
         val most = keep.size + if (lite) 1 else 4
         if (tiles.size > most) { tiles.entries.filter { it.key !in keep }.sortedByDescending { it.value.away() }.take(tiles.size - most).forEach { it.value.free(); tiles.remove(it.key) }; changed() }
@@ -491,7 +519,8 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
             val made = prog.start()
             ready = made && Key(TileBuild.NEAR, floor(carX * (1 shl TileBuild.NEAR)).toInt(), floor(carY * (1 shl TileBuild.NEAR)).toInt()) in tiles
             if (!ready) return
-            aim(dt, true)
+            // Now that there is land, the car stands on it.
+            drive(now, 0.0); aim(dt, true)
         }
         tunnel(dt); aim(dt, first)
         if (!lite && under == null) shadows()
@@ -522,9 +551,9 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
         // Water and clouds lie still: nothing but the map itself may move on the screen while driving (Android Auto's rules).
         val time = 0f
 
-        val g = common(prog.ground); g.i("uMap", 0); g.f("uPhoto", if (look.satellite) 1f else 0f); g.f("uTime", time)
+        val g = common(prog.ground); g.i("uMap", 0); g.f("uTime", time)
         for (t in near + far) {
-            tile(g, t); g.f("uSize", t.d.size.toFloat()); g.f("uFar", if (t.near) 0f else 1f); gl.bindTexture(Gl.TEX2D, t.map)
+            tile(g, t); g.f("uSize", t.d.size.toFloat()); g.f("uFar", if (t.near) 0f else 1f); g.f("uPhoto", if (t.photo) 1f else 0f); gl.bindTexture(Gl.TEX2D, t.map)
             if (t.near) t.ground.draw()
             else {
                 // Only the blocks no near tile covers.
@@ -539,13 +568,13 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
         }
 
         gl.enable(Gl.BLEND); gl.blendFunc(Gl.SRC_ALPHA, Gl.ONE_MINUS_SRC_ALPHA)
-        val rp = common(prog.road); rp.f("uDot", dot); rp.f("uPhoto", if (look.satellite) 1f else 0f)
+        val rp = common(prog.road); rp.f("uDot", dot)
         if (look.yellow) rp.f("uCentre", .78f, .52f, .06f) else rp.f("uCentre", .72f, .72f, .72f)
         for (bridge in 0..1) {
             gl.depthMask(bridge == 1)
             for (pass in 0..1) {
                 rp.f("uEdge", if (pass == 0) 1f else 0f); rp.f("uGrow", if (pass == 0) .60f else 0f); rp.f("uLift", if (pass == 0) .0100f else .0112f)
-                for (t in near) { val s = t.roads ?: continue; tile(rp, t); if (bridge == 0) s.draw(0, t.d.roadSplit) else s.draw(t.d.roadSplit, s.count - t.d.roadSplit) }
+                for (t in near) { val s = t.roads ?: continue; tile(rp, t); rp.f("uPhoto", if (t.photo) 1f else 0f); if (bridge == 0) s.draw(0, t.d.roadSplit) else s.draw(t.d.roadSplit, s.count - t.d.roadSplit) }
             }
         }
         gl.depthMask(false)
@@ -696,10 +725,10 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
         }
         val r = route; val from = simAlong
         if (r == null || r.m.size < 2 || from == null || laying) return
-        if (abs(from - ribbonFrom) < 200 && (ribbonChanges == changes || now - ribbonAt < 0.7 && !hasten)) return
+        if (abs(from - ribbonFrom) < 200 && (ribbonChanges == changes || ribbon != null && now - ribbonAt < 0.7 && !hasten)) return
         ribbonFrom = from; ribbonChanges = changes; ribbonAt = now; laying = true
         val lay = Lay(lands, carX, carY, metres); val reach = if (lite) 3000.0 else 6000.0
-        try { workers.execute { try { laid = lay(r, from, lay, reach) } catch (e: Throwable) { log("route: ${e.javaClass.simpleName} ${e.message}") } finally { laying = false } } } catch (_: Exception) { laying = false }
+        try { router.execute { try { laid = lay(r, from, lay, reach) } catch (e: Throwable) { log("route: ${e.javaClass.simpleName} ${e.message}") } finally { laying = false } } } catch (_: Exception) { laying = false }
     }
 
     private fun lay(r: Line, from: Double, on: Lay, reach: Double): Laid? {
@@ -936,14 +965,14 @@ class World(private val gl: Gl, source: Source, private val art: Art?, private v
     fun place() = doubleArrayOf(carX, carY)
 
     /** Something is still on its way. */
-    val waiting: Boolean get() = asked.values.any { it < 0 } || laying || laid != null || coming != null || made.isNotEmpty()
+    val waiting: Boolean get() = asked.values.any { it < 0 } || laying || laid != null || coming != null || made.isNotEmpty() || shots.isNotEmpty() || look.satellite && tiles.values.any { it.photoAt == Double.MAX_VALUE && !it.photo }
     /** The car stands still and nothing new has come: the same picture will do for a while. */
     val still: Boolean get() = simV < 0.3 && abs(wrap(camHead - carHead)) < 0.02 && veil <= 0.0
 
     fun close() {
         if (closed) return
         closed = true; round++
-        workers.shutdownNow(); fetcher.shutdownNow()
+        workers.shutdownNow(); fetcher.shutdownNow(); net.shutdownNow(); router.shutdownNow()
         // The rest goes with the drawing thread's own context.
         tiles.clear(); names.clear()
     }

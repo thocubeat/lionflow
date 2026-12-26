@@ -177,7 +177,7 @@ internal class NavMap(private val ctx: Context, private val scope: CoroutineScop
 
     private fun fetch(v: MapView, dark: Boolean, kind: String, sat: Boolean) {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (!on || job?.isActive == true || now - asked < 700L) return
+        if (!on || job?.isActive == true || now - asked < 700L || world?.soon == true) return
         asked = now
         // Big pictures a bit less sharp: they are turned and laid back anyway.
         val scale = max(1f, v.box.width() / 1500f)
