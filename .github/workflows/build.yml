@@ -68,6 +68,8 @@ jobs:
           gradle :app:assembleRelease :wear:assembleRelease --stacktrace --no-daemon
           # The Play bundle is built separately, without the GitHub self-updater's permissions.
           gradle :app:bundleRelease -Pplay=true --stacktrace --no-daemon
+          # The watch app has a bundle and tracks of its own on Google Play.
+          gradle :wear:bundleRelease --stacktrace --no-daemon
 
 
       - name: Rename APK
@@ -76,6 +78,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk LionFlow.apk
           cp app/build/outputs/bundle/release/app-release.aab "LionFlow-$APP_VERSION_NAME.aab"
           cp wear/build/outputs/apk/release/wear-release.apk "Watch-LionFlow-$APP_VERSION_NAME.apk"
+          cp wear/build/outputs/bundle/release/wear-release.aab "Watch-LionFlow-$APP_VERSION_NAME.aab"
 
       - name: Show signing certificate fingerprint (public, for developer registration)
         env:
@@ -167,6 +170,33 @@ jobs:
           track: internal
           status: completed
           changesNotSentForReview: true
+
+      # The watch app to its own internal test ("Wear OS only"). Google's documentation calls the track wear:qa, while
+      # the phone's is known as "internal": the second name is tried when the first isn't found.
+      - name: Upload the watch app to Google Play (internal testing)
+        id: play_watch
+        if: ${{ env.HAS_PLAY_KEY == 'true' && github.event.inputs.play != 'false' && !contains(github.event.head_commit.message, '[skip play]') }}
+        continue-on-error: true
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: no.lionflow.app
+          releaseFiles: Android/Watch-LionFlow-${{ env.APP_VERSION_NAME }}.aab
+          releaseName: "${{ env.APP_VERSION_NAME }} watch"
+          track: "wear:internal"
+          status: completed
+
+      - name: Upload the watch app to Google Play (internal testing, the track's other name)
+        if: ${{ steps.play_watch.outcome == 'failure' }}
+        continue-on-error: true
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: no.lionflow.app
+          releaseFiles: Android/Watch-LionFlow-${{ env.APP_VERSION_NAME }}.aab
+          releaseName: "${{ env.APP_VERSION_NAME }} watch"
+          track: "wear:qa"
+          status: completed
 
       # The same bundle to the closed test (Alpha). It replaces the release there; testers who opted in stay in,
       # so the days counted towards production access go on. It waits for Google's review.

@@ -15,8 +15,9 @@ android {
         applicationId = "no.lionflow.app"
         minSdk = 30
         targetSdk = 36
-        versionCode = buildNumber
-        // Shown version (1.1.x) comes from the build; versionCode keeps counting up for Android.
+        // Google Play wants another number for the watch than for the phone in the same app, so the watch counts from
+        // a million. The shown version is the same as the phone's.
+        versionCode = 1_000_000 + buildNumber
         versionName = System.getenv("APP_VERSION_NAME") ?: "1.1.0-dev"
     }
 
@@ -62,6 +63,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.wear.compose:compose-material:1.4.1")

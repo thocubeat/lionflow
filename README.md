@@ -89,6 +89,8 @@ LionFlow also has a watch app for Wear OS (Wear OS 3 or newer). It shows battery
 
 The watch gets everything through LionFlow on your phone, so your Peugeot sign-in stays on the phone. Keep the phone app updated and signed in.
 
+**It needs the GitHub version of LionFlow on the phone.** A watch only lets two apps talk when both come from the same place, so this watch app can't reach LionFlow from Google Play. The watch app is on its way to Google Play too.
+
 **Install on the watch:**
 
 1. Download `Watch-LionFlow-1.1.x.apk` from the [latest release](https://github.com/thocubeat/lionflow/releases/latest) to your computer, and install [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) (adb).

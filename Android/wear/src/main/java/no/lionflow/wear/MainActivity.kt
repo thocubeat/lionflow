@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -138,8 +139,14 @@ class WearVm(app: Application) : AndroidViewModel(app), MessageClient.OnMessageR
     }
 
     override fun onMessageReceived(e: MessageEvent) {
-        val j = try { JSONObject(String(e.data)) } catch (_: Exception) { return }
-        when (e.path) {
+        receive(e.path, try { JSONObject(String(e.data)) } catch (_: Exception) { return })
+    }
+
+    /** A sample car, for the pictures in Google Play (test builds only, see MainActivity). */
+    fun sample(j: JSONObject) { asks++; receive("/lionflow/status/reply", j) }
+
+    private fun receive(path: String, j: JSONObject) {
+        when (path) {
             "/lionflow/status/reply" -> {
                 busy.value = false
                 garage.value = j.optJSONObject("garage")?.let { GarageInfo(it.optString("state"), it.optBoolean("one")) }
@@ -177,8 +184,18 @@ private fun GarageChip(g: GarageInfo, busy: Boolean, onClick: () -> Unit) {
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { WearApp() } }
+        // The test builds (no.lionflow.app.r8test / .debug) can be started with a sample car, to take pictures of the app.
+        val sample = if (packageName == "no.lionflow.app") null else intent.getStringExtra("sample")
+            ?.let { try { JSONObject(String(android.util.Base64.decode(it, android.util.Base64.DEFAULT))) } catch (_: Exception) { null } }
+        setContent {
+            MaterialTheme {
+                val vm: WearVm = viewModel()
+                LaunchedEffect(Unit) { sample?.let { vm.sample(it) } }
+                WearApp(vm)
+            }
+        }
     }
 }
 
