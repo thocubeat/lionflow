@@ -9,10 +9,14 @@ struct ServiceEntry: Equatable {
     var dateMillis: Int64
 }
 
-/** The brand and country a sign-in found no car for. */
+/** No car, and the server says "No vehicle found" (40400): usually the connected services aren't active. */
+private let noCarText = "Peugeot finds no car on this account that apps can reach. This usually means the car's connected services aren't active yet: check them in MyPeugeot. Once they are, the car shows up here by itself."
+
+/** The brand and country a sign-in found no car for. onAccount: the car is on the account, but the carmaker doesn't share it with other apps. */
 struct NoCar: Equatable {
     var brand: String
     var country: String
+    var onAccount: Bool
 }
 
 /** Everything the screens show. One value: a screen never sees half of a change. */
@@ -27,7 +31,7 @@ struct UiState: Equatable {
     var statusMissing = false
     /** The carmaker says "no car" for a car it knew before (a problem on its side): the last data stays on screen. */
     var carUnreachable = false
-    /** Sign-in found no car for this brand and country: the sign-in page offers another country. */
+    /** Sign-in found no car that apps can reach: the sign-in page says why, and can look again. */
     var noCar: NoCar? = nil
     var refreshing = false
     var reloadingVehicles = false
@@ -580,7 +584,7 @@ final class AppModel: ObservableObject {
                         // A car that was found before: the carmaker has lost track of it for a while, the country is not the problem.
                         self.toast(self.ui.vehicle != nil || !self.api.cachedVehicles().isEmpty
                             ? "Peugeot can't find your car right now. That is on Peugeot's side and usually passes by itself. Your cars stay as they were."
-                            : "\(Brands.current.display) says no car is available on this account for the country you chose")
+                            : tr(noCarText))
                         return
                     }
                     if profile != self.api.profile { return }
@@ -630,34 +634,60 @@ final class AppModel: ObservableObject {
                 // Remote control kept from before the sign-in ended belongs to that account only.
                 if let b = before, let now = self.api.customerId, now != b { self.remote.forget() }
                 // Some accounts answer "No vehicle found" (404 / 40400) when the car isn't available to third-party apps: not a failed sign-in.
-                var none = false
-                var all: [Vehicle] = []
-                do {
-                    all = try await self.api.vehicles()
-                } catch let e as ApiException {
-                    if !e.noData { throw e }
-                    none = true
-                }
+                var all = try await self.findCars()
                 // Signing in again to an account that had cars: the carmaker sometimes loses track of them for a while. Keep them.
-                if none {
+                if all == nil {
                     let kept = self.api.cachedVehicles()
                     if !kept.isEmpty {
                         all = kept
-                        none = false
                         self.remote.addLog("sign-in: Peugeot found no car right now, keeping the cars from before")
                     }
                 }
-                if none {
-                    // No car for this brand and country: stay on the sign-in page, where another country can be tried.
-                    let s = self.settings.value
-                    self.remote.addLog("sign-in: no car for \(s.brand) in \(s.country)")
-                    var next = self.ui
-                    next.signingIn = false
-                    next.noCar = NoCar(brand: s.brand, country: s.country)
-                    self.ui = next
-                    return
+                if let cars = all { self.finishSignIn(cars) } else { self.noCarFound() }
+            } catch {
+                self.ui.signingIn = false
+                self.toast("Sign-in failed — \(Http.describe(error))")
+            }
+        }
+    }
+
+    /** The account's cars, or nil when the carmaker says "no vehicle found". It sometimes says so by mistake, so it is asked up to three times. */
+    private func findCars() async throws -> [Vehicle]? {
+        for wait: UInt64 in [2, 4, 0] {
+            do {
+                return try await api.vehicles()
+            } catch let e as ApiException {
+                if !e.noData { throw e }
+            }
+            if wait > 0 { try await Task.sleep(nanoseconds: wait * 1_000_000_000) }
+        }
+        return nil
+    }
+
+    /** Stays on the sign-in page, which says what is most likely wrong. */
+    private func noCarFound() {
+        let s = settings.value
+        remote.addLog("sign-in: no car for \(s.brand) in \(s.country) (\(api.carOnAccount ? "on the account, but not shared with apps" : "none seen on the account"))")
+        var next = ui
+        next.signingIn = false
+        next.noCar = NoCar(brand: s.brand, country: s.country, onAccount: api.carOnAccount)
+        ui = next
+    }
+
+    /** After "no car found": asks again, without signing in once more. */
+    func lookForCarAgain() {
+        if ui.signingIn { return }
+        if !api.isSignedIn { ui.noCar = nil; return }
+        ui.signingIn = true
+        Task {
+            do {
+                do { _ = try await self.api.loadUserInfo() } catch let e as AuthExpiredException { throw e } catch {}
+                if let cars = try await self.findCars() {
+                    self.finishSignIn(cars)
+                } else {
+                    self.noCarFound()
+                    self.toast(tr("Still no car found"))
                 }
-                self.finishSignIn(all)
             } catch {
                 self.ui.signingIn = false
                 self.toast("Sign-in failed — \(Http.describe(error))")
@@ -698,7 +728,7 @@ final class AppModel: ObservableObject {
         if v == nil && !withoutCar { toast("No car found on this account — add it in the MyPeugeot app first") }
     }
 
-    /** After "no car for this country": go on into the app anyway (the map and the trip planner work without a car). */
+    /** After "no car found": go on into the app anyway (the map and the trip planner work without a car). */
     func continueWithoutCar() {
         if ui.noCar == nil || !api.isSignedIn { ui.noCar = nil; return }
         finishSignIn([], withoutCar: true)
@@ -1195,7 +1225,7 @@ final class AppModel: ObservableObject {
             } else if let e = error as? ApiException, e.noData, ui.vehicle == nil {
                 // No car yet, and the server says "No vehicle found" (40400): the car isn't reachable for apps,
                 // usually because its connected services aren't active. Say that instead of the bare error.
-                toast(tr("Peugeot finds no car on this account that apps can reach. This usually means the car's connected services aren't active yet: check them in MyPeugeot. Once they are, the car shows up here by itself."))
+                toast(tr(noCarText))
             } else {
                 toast("Couldn't update — \(msg)")
             }

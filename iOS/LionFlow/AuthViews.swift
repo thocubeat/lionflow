@@ -68,8 +68,8 @@ struct SignInView: View {
                 DemoSetup { step = 1 }
             } else {
                 Plain(Brand.of(model.prefs.brand).display).font(LfType.title).foregroundColor(c.text).frame(maxWidth: .infinity)
-                if let noCar = model.ui.noCar, noCar.brand == model.prefs.brand, !model.ui.signingIn {
-                    NoCarCard(noCar: noCar) { pickingCountry = true }
+                if let noCar = model.ui.noCar, noCar.brand == model.prefs.brand, noCar.country == model.prefs.country, !model.ui.signingIn {
+                    NoCarCard(noCar: noCar)
                 }
                 CountryRow(picking: $pickingCountry)
                 Button(action: { model.update { $0.rememberMe.toggle() } }) {
@@ -146,20 +146,20 @@ func countryName(_ code: String) -> String {
     return name.isEmpty ? code : name
 }
 
-/// Signed in, but the carmaker found no car for the country picked. Usually the account was made in another country
-/// (it has to match the one in the carmaker's app); some cars can't be reached by other apps at all.
+/// Signed in, but the carmaker's server gives no car. Usually the connected services aren't active yet; some cars can't be
+/// reached by other apps at all. The country is hardly ever the reason, so it isn't blamed.
 struct NoCarCard: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.lf) private var c
     let noCar: NoCar
-    let onTryCountry: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            T("No car found for \(countryName(noCar.country))").font(LfType.label).foregroundColor(c.text)
-            T("Peugeot found no car on this account for that country. If the car shows in MyPeugeot, pick the country that account is from and sign in again. Some cars can't be reached by any app other than MyPeugeot.")
+            T("No car found").font(LfType.label).foregroundColor(c.text)
+            T(noCar.onAccount ? "Your car is on this account, but Peugeot's server doesn't share it with other apps. Usually the connected services aren't active yet: check them in MyPeugeot. It can take a few days after they are turned on. Some cars can only be reached by MyPeugeot."
+              : "You are signed in, but Peugeot's server finds no car that apps can reach. Check that you use the same account as in MyPeugeot, and that the car's connected services are active there. Some cars can only be reached by MyPeugeot.")
                 .font(LfType.tiny).lineSpacing(2).foregroundColor(c.text2)
-            SecondaryButton("Try another country") { onTryCountry() }
+            SecondaryButton("Check again") { model.lookForCarAgain() }
             T("Continue without a car").font(LfType.small.weight(.semibold)).foregroundColor(c.accentInk)
                 .padding(.vertical, 6)
                 .tap { model.continueWithoutCar() }

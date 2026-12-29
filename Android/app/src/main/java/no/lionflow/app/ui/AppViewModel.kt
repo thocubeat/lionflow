@@ -50,8 +50,11 @@ enum class Tab { Home, Charging, Map, Climate, Service, Trips, Settings, Reports
 
 data class ServiceEntry(val title: String, val note: String, val dateMillis: Long)
 
-/** The brand and country a sign-in found no car for. */
-data class NoCar(val brand: String, val country: String)
+/** No car, and the server says "No vehicle found" (40400): usually the connected services aren't active. */
+private const val NO_CAR = "Peugeot finds no car on this account that apps can reach. This usually means the car's connected services aren't active yet: check them in MyPeugeot. Once they are, the car shows up here by itself."
+
+/** The brand and country a sign-in found no car for. [onAccount]: the car is on the account, but the carmaker doesn't share it with other apps. */
+data class NoCar(val brand: String, val country: String, val onAccount: Boolean)
 
 data class UiState(
     val phase: Phase = Phase.Loading,
@@ -64,7 +67,7 @@ data class UiState(
     val statusMissing: Boolean = false,
     /** The carmaker says "no car" for a car it knew before (a problem on its side): the last data stays on screen. */
     val carUnreachable: Boolean = false,
-    /** Sign-in found no car for this brand and country: the sign-in page offers another country. */
+    /** Sign-in found no car that apps can reach: the sign-in page says why, and can look again. */
     val noCar: NoCar? = null,
     val refreshing: Boolean = false,
     val reloadingVehicles: Boolean = false,
@@ -411,7 +414,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // A car that was found before: Peugeot has lost track of it for a while, the country is not the problem.
                     toast(if (_ui.value.vehicle != null || api.cachedVehicles().isNotEmpty())
                         "Peugeot can't find your car right now. That is on Peugeot's side and usually passes by itself. Your cars stay as they were."
-                    else "${no.lionflow.app.model.Brands.current.display} says no car is available on this account for the country you chose")
+                    else no.lionflow.app.ui.l10n.L10n.tr(NO_CAR))
                     return@withLock
                 }
                 if (profile != api.profile) return@withLock
@@ -457,23 +460,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Remote control kept from before the sign-in ended belongs to that account only.
                 if (before != null && api.customerId != null && api.customerId != before) remote.forget()
                 // Some accounts answer "No vehicle found" (404 / 40400) when the car isn't available to third-party apps: not a failed sign-in.
-                var none = false
-                var all = try { api.vehicles() } catch (e: no.lionflow.app.api.ApiException) {
-                    if (!e.noData) throw e
-                    none = true; emptyList()
-                }
+                var all = findCars()
                 // Signing in again to an account that had cars: Peugeot sometimes loses track of them for a while. Keep them.
-                if (none) api.cachedVehicles().takeIf { it.isNotEmpty() }?.let {
-                    all = it; none = false
+                if (all == null) api.cachedVehicles().takeIf { it.isNotEmpty() }?.let {
+                    all = it
                     remote.addLog("sign-in: Peugeot found no car right now, keeping the cars from before")
                 }
-                if (none) {
-                    // No car for this brand and country: stay on the sign-in page, where another country can be tried.
-                    remote.addLog("sign-in: no car for ${settings.value.brand} in ${settings.value.country}")
-                    _ui.update { it.copy(signingIn = false, noCar = NoCar(settings.value.brand, settings.value.country)) }
-                    return@launch
-                }
-                finishSignIn(all)
+                all?.let { finishSignIn(it) } ?: noCarFound()
+            } catch (e: Exception) {
+                _ui.update { it.copy(signingIn = false) }
+                toast("Sign-in failed — ${no.lionflow.app.api.Http.describe(e)}")
+            }
+        }
+    }
+
+    /** The account's cars, or null when the carmaker says "no vehicle found". It sometimes says so by mistake, so it is asked up to three times. */
+    private suspend fun findCars(): List<Vehicle>? {
+        for (wait in listOf(2_000L, 4_000L, 0L)) {
+            try { return api.vehicles() } catch (e: no.lionflow.app.api.ApiException) { if (!e.noData) throw e }
+            if (wait > 0) kotlinx.coroutines.delay(wait)
+        }
+        return null
+    }
+
+    /** Stays on the sign-in page, which says what is most likely wrong. */
+    private fun noCarFound() {
+        val s = settings.value
+        remote.addLog("sign-in: no car for ${s.brand} in ${s.country} (${if (api.carOnAccount) "on the account, but not shared with apps" else "none seen on the account"})")
+        _ui.update { it.copy(signingIn = false, noCar = NoCar(s.brand, s.country, api.carOnAccount)) }
+    }
+
+    /** After "no car found": asks again, without signing in once more. */
+    fun lookForCarAgain() {
+        if (_ui.value.signingIn) return
+        if (!api.isSignedIn) { _ui.update { it.copy(noCar = null) }; return }
+        _ui.update { it.copy(signingIn = true) }
+        viewModelScope.launch {
+            try {
+                try { api.loadUserInfo() } catch (e: AuthExpiredException) { throw e } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                val all = findCars()
+                if (all != null) finishSignIn(all) else { noCarFound(); toast(no.lionflow.app.ui.l10n.L10n.tr("Still no car found")) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _ui.update { it.copy(signingIn = false) }
                 toast("Sign-in failed — ${no.lionflow.app.api.Http.describe(e)}")
@@ -501,7 +529,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (v == null && !withoutCar) toast("No car found on this account — add it in the MyPeugeot app first")
     }
 
-    /** After "no car for this country": go on into the app anyway (the map and the trip planner work without a car). */
+    /** After "no car found": go on into the app anyway (the map and the trip planner work without a car). */
     fun continueWithoutCar() {
         if (_ui.value.noCar == null || !api.isSignedIn) { _ui.update { it.copy(noCar = null) }; return }
         finishSignIn(emptyList(), withoutCar = true)
@@ -913,7 +941,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } else if (e is no.lionflow.app.api.ApiException && e.noData && _ui.value.vehicle == null) {
                     // No car yet, and the server says "No vehicle found" (40400): the car isn't reachable for apps,
                     // usually because its connected services aren't active. Say that instead of the bare error.
-                    toast(no.lionflow.app.ui.l10n.L10n.tr("Peugeot finds no car on this account that apps can reach. This usually means the car's connected services aren't active yet: check them in MyPeugeot. Once they are, the car shows up here by itself."))
+                    toast(no.lionflow.app.ui.l10n.L10n.tr(NO_CAR))
                 } else toast("Couldn't update — $msg")
             } finally {
                 if (_ui.value.refreshing && api.profile == profile) _ui.update { it.copy(refreshing = false) }

@@ -30,6 +30,8 @@ final class StellantisApi: @unchecked Sendable {
 
     var isSignedIn: Bool { secure.get(Self.kRefresh) != nil }
     var customerId: String? { secure.get(Self.kCustomer) }
+    /** The carmaker has a car linked to the account, also when it won't share it with other apps. Known after loadUserInfo; false when it found none (some newer cars aren't told of there) or didn't answer. */
+    private(set) var carOnAccount = false
 
     private func clientQuery() -> String { "client_id=\(cfg.clientId)&locale=\(locale())" }
 
@@ -182,12 +184,14 @@ final class StellantisApi: @unchecked Sendable {
     /** Returns the customer id and stores it. */
     @discardableResult
     func loadUserInfo() async throws -> String? {
-        try await authed { (token: String) -> String? in
+        carOnAccount = false
+        return try await authed { (token: String) -> String? in
             let url = "\(Self.API)/applications/cvs/v4/mauv/car-associations?\(self.clientQuery())"
             let req = try Http.request(url, headers: self.otpHeaders(token) + [("x-transaction-id", "1234")])
             var list: [JSONObject] = []
             if case .array(let a)? = try await Http.json(req) { list = a.objects() }
             // Some cars (e.g. newer models) have no remote-services link here; status still works without it.
+            self.carOnAccount = !list.isEmpty
             let customer = list.map { $0.optString("customer") }.first { !$0.isEmpty }
             if let c = customer { self.secure.put(Self.kCustomer, c) }
             return customer

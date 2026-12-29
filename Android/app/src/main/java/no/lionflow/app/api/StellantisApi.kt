@@ -348,12 +348,18 @@ class StellantisApi(private val ctx: Context, private val secure: SecureStore, p
 
     // ---------------- account & vehicles ----------------
 
+    /** The carmaker has a car linked to the account, also when it won't share it with other apps. Known after [loadUserInfo]; false when it found none (some newer cars aren't told of there) or didn't answer. */
+    @Volatile var carOnAccount = false
+        private set
+
     /** Returns the customer id and stores it. */
     suspend fun loadUserInfo(): String? = authed { token ->
+        carOnAccount = false
         val url = "$API/applications/cvs/v4/mauv/car-associations?${clientQuery()}"
         val req = otpHeaders(Request.Builder().url(url), token).header("x-transaction-id", "1234").get().build()
         val arr = Http.json(req) as? JSONArray ?: JSONArray()
         // Some cars (e.g. newer models) have no remote-services link here; status still works without it.
+        carOnAccount = arr.length() > 0
         val customer = arr.objects().map { it.optString("customer") }.firstOrNull { it.isNotEmpty() }
         if (customer != null) secure.put(K_CUSTOMER, customer)
         customer
