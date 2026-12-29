@@ -4,7 +4,7 @@
 
 **[▶ Android: get LionFlow on Google Play](https://play.google.com/store/apps/details?id=no.lionflow.app)** · the easiest way: updates come by themselves, and LionFlow shows up in Android Auto.
 
-**[⬇ Android without Google Play: download the APK](https://github.com/thocubeat/lionflow/releases/latest/download/LionFlow.apk)** · [All releases](https://github.com/thocubeat/lionflow/releases) · To move from the APK to Google Play, make a backup first (Settings › Driving data › Back up app data), as you may have to uninstall the APK version before Google Play can install its own.
+**[⬇ Android without Google Play: download the APK](https://github.com/thocubeat/lionflow/releases/latest/download/LionFlow.apk)** · [All releases](https://github.com/thocubeat/lionflow/releases) · To move from the APK to Google Play, make a backup first (Settings › Driving data › Back up app data), as you may have to uninstall the APK version before Google Play can install its own. Using LionFlow on a watch? [Read this first](#wear-os-watch).
 
 **[ iPhone, iPad and Apple Watch: install with TestFlight](https://testflight.apple.com/join/Bqx4RD2t)** · open the link on your iPhone, install Apple's free TestFlight app, and tap Install. Widget and watch app included, updates come by themselves. [More about the iPhone version](#iphone-ipad-and-apple-watch-preview)
 
@@ -89,7 +89,7 @@ LionFlow also has a watch app for Wear OS (Wear OS 3 or newer). It shows battery
 
 The watch gets everything through LionFlow on your phone, so your Peugeot sign-in stays on the phone. Keep the phone app updated and signed in.
 
-**It needs the GitHub version of LionFlow on the phone.** A watch only lets two apps talk when both come from the same place, so this watch app can't reach LionFlow from Google Play. The watch app is on its way to Google Play too.
+**It needs the GitHub version of LionFlow on the phone.** A watch only lets two apps talk when both come from the same place, so this watch app can't reach LionFlow from Google Play. The watch app is on its way to Google Play too: if you use it, wait with moving your phone to Google Play until it is there.
 
 **Install on the watch:**
 
