@@ -2,7 +2,9 @@
 
 ![Downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/thocubeat/lionflow/stats/downloads.json) ![Active users (24h)](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/thocubeat/lionflow/stats/devices.json)
 
-**[⬇ Android: download the latest version (APK)](https://github.com/thocubeat/lionflow/releases/latest/download/LionFlow.apk)** · [All releases](https://github.com/thocubeat/lionflow/releases)
+**[▶ Android: get LionFlow on Google Play](https://play.google.com/store/apps/details?id=no.lionflow.app)** · the easiest way: updates come by themselves, and LionFlow shows up in Android Auto.
+
+**[⬇ Android without Google Play: download the APK](https://github.com/thocubeat/lionflow/releases/latest/download/LionFlow.apk)** · [All releases](https://github.com/thocubeat/lionflow/releases) · To move from the APK to Google Play, make a backup first (Settings › Driving data › Back up app data), as you may have to uninstall the APK version before Google Play can install its own.
 
 **[ iPhone, iPad and Apple Watch: install with TestFlight](https://testflight.apple.com/join/Bqx4RD2t)** · open the link on your iPhone, install Apple's free TestFlight app, and tap Install. Widget and watch app included, updates come by themselves. [More about the iPhone version](#iphone-ipad-and-apple-watch-preview)
 
@@ -43,7 +45,7 @@ Status, battery, range, trips and service data come with your brand account. Cha
 ### First sign-in (2 minutes)
 
 1. **Have the brand's own app working first** (MyPeugeot, MyCitroën, MyDS, myOpel or MyVauxhall). Your car must already be added there, and you need its 4-digit security code.
-2. **Install:** open the APK link above on your phone → tap the file → allow *Install unknown apps* for your browser when asked.
+2. **Install:** get it from [Google Play](https://play.google.com/store/apps/details?id=no.lionflow.app). Or open the APK link above on your phone → tap the file → allow *Install unknown apps* for your browser when asked.
 3. **Sign in:** open LionFlow → pick your **car brand** and country → **Sign in** → log in on the brand's own page with the same email and password as its app.
 4. **Back to the app:** if Android asks which app should open the link, choose **LionFlow** (not MyPeugeot). The app opens and loads your car.
 5. **Remote control (optional):** tap **Send SMS code** → enter the SMS code and your MyPeugeot security code → **Activate**. Do it once; you can skip it and do it later under Settings › Security.
@@ -53,7 +55,7 @@ Status, battery, range, trips and service data come with your brand account. Cha
 
 ## Updates
 
-LionFlow updates itself. When a new version is ready, a popup shows what's new; tap **Install now**. Only versions signed with LionFlow's key are installed. You can turn the check off under Settings › App updates.
+From Google Play, updates come through Google Play. The APK version updates itself: when a new version is ready, a popup shows what's new; tap **Install now**. Only versions signed with LionFlow's key are installed. You can turn the check off under Settings › App updates.
 
 ## How car data is updated
 
