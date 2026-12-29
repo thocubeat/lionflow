@@ -83,6 +83,12 @@ class WearVm(app: Application) : AndroidViewModel(app), MessageClient.OnMessageR
 
     private val prefs = app.getSharedPreferences("lf_wear", android.content.Context.MODE_PRIVATE)
 
+    /**
+     * Counts the questions to the phone: a wait that ran out only ends the wait for its own question. Has to stand
+     * before init, which asks the first one.
+     */
+    private var asks = 0
+
     init {
         if (prefs.contains("accent")) AccentState.value = Color(prefs.getLong("accent", 0xFFC6F36B))
         messages.addListener(this)
@@ -98,9 +104,6 @@ class WearVm(app: Application) : AndroidViewModel(app), MessageClient.OnMessageR
         nodes.forEach { n -> try { messages.sendMessage(n.id, path, payload.toByteArray()).await() } catch (_: Exception) { } }
         return true
     }
-
-    /** Counts the questions to the phone: a wait that ran out only ends the wait for its own question. */
-    private var asks = 0
 
     fun refresh() = viewModelScope.launch {
         val ask = ++asks

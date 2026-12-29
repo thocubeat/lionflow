@@ -5,6 +5,9 @@ set -uo pipefail
 apk="$1"; out="$2"; pkg=no.lionflow.app.r8test
 mkdir -p "$out"
 adb install -r "$apk" || exit 1
+# A new watch shows "Starting…" and then the charging picture for a while after Android says it is up.
+adb shell dumpsys battery unplug; adb shell settings put global stay_on_while_plugged_in 7; adb shell settings put system screen_off_timeout 1800000
+sleep 90
 adb shell input keyevent KEYCODE_WAKEUP
 adb logcat -c
 
@@ -35,10 +38,12 @@ print(base64.b64encode(json.dumps({
 P
 )
 
-start; sleep 6; shot 0-no-phone
+start; sleep 8; shot 0-start
+sleep 32; shot 0-no-phone
 start --es sample "$sample"; sleep 4
 shot 1-battery
 up 190; shot 2-buttons
+cp /tmp/w.xml "$out/w.xml" 2>/dev/null
 tap Unlock; shot 3-unlock
 adb shell input keyevent KEYCODE_BACK; sleep 1
 up 120; up 160; shot 4-parked
