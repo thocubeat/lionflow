@@ -165,8 +165,8 @@ internal class ChargerListScreen(ctx: CarContext, ui: CarUi) : ListScreen(ctx, u
     /** Where the car is now: the phone's GPS when fresh, else where the car last reported. */
     private fun here(): Pair<Double, Double>? {
         ui.guard.fix.value?.takeIf { System.currentTimeMillis() - it.time < 30_000L }?.let { return it.latitude to it.longitude }
-        val st = CarHub.status.value ?: return null
-        return (st.lat ?: return null) to (st.lon ?: return null)
+        val st = CarHub.status.value
+        return if (st?.lat != null && st.lon != null) Pair(st.lat, st.lon) else PhoneSpot.of(carContext, ui.guard)
     }
     private var loadedAt: Pair<Double, Double>? = null
     private var triedAt = 0L
@@ -212,7 +212,7 @@ internal class ChargerListScreen(ctx: CarContext, ui: CarUi) : ListScreen(ctx, u
         }
         val empty = when {
             st == null -> tr("Getting the car's status…")
-            here == null -> tr("The car hasn't shared its position")
+            here == null -> tr(PhoneSpot.problem(carContext))
             CarHub.placesLoading.value -> tr("Loading…")
             CarHub.placesProblem.value != null -> tr(CarHub.placesProblem.value!!) + " — " + tr("tap ↻ to try again")
             else -> tr("Loading…")

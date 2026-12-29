@@ -209,7 +209,15 @@ class CarRealScreensTest {
         // Plan a trip opens the search (one of Android Auto's own screens).
         tap("plan")
         assertTrue(top() is TripSearchScreen)
-        top().onGetTemplate()
+        // The keyboard is down until something is typed, and stays up while it is: a list that loads would take it away.
+        fun search() = top().onGetTemplate() as androidx.car.app.model.SearchTemplate
+        assertTrue(!search().isShowKeyboardByDefault)
+        for (text in listOf("o", "os", "osl", "os")) {
+            search().searchCallbackDelegate.sendSearchTextChanged(text, object : androidx.car.app.OnDoneCallback {}); idle()
+            val t = search()
+            assertTrue("the keyboard stays after \"$text\"", t.isShowKeyboardByDefault && !t.isLoading && t.itemList != null)
+            assertEquals(text, t.initialSearchText)
+        }
         screens.pop(); idle()
         assertEquals(home, top())
 

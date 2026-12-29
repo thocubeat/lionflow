@@ -328,7 +328,7 @@ internal class LocationAskScreen(ctx: CarContext, private val then: () -> Unit) 
                 else CarToast.makeText(carContext, tr("Location wasn't allowed. You can allow it in the phone's settings"), CarToast.LENGTH_LONG).show()
             }
         }).build()
-        return MessageTemplate.Builder(tr("LionFlow uses your location while you navigate, to show where you are and guide you. Your position and destination are sent to the route service to find the way. It is not used for ads."))
+        return MessageTemplate.Builder(tr("LionFlow uses your location while you navigate, to show where you are and guide you. Your position and destination are sent to the route service to find the way. It is not used for ads.") + " " + tr("This is the phone's location. It is separate from the sharing that is set in the car."))
             .setTitle(tr("Navigation")).setHeaderAction(Action.BACK).setIcon(CarIcon.Builder(carContext.icon(R.drawable.ic_car_navigate)).build()).addAction(ask).build()
     }
 }

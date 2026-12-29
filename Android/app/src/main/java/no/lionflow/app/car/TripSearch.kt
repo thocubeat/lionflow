@@ -58,6 +58,14 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
     private var heard = ""
     private var stopListening: (() -> Unit)? = null
 
+    /**
+     * The driver is typing on the car's keyboard. Every new template tells Android Auto anew whether the keyboard is up,
+     * and one that is loading takes it away: so while typing it stays up, and nothing is sent until there are places to show.
+     */
+    private var typing = false
+    /** What is typed hasn't been looked for yet, or the answer hasn't come. */
+    private var pending = false
+
     init {
         if (first.isNotBlank()) search(first, true)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -69,7 +77,7 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
                 // Nobody types while driving, so there the search listens as it opens.
                 if (first.isBlank() && (ui.guard.speed.value ?: 0f) > 1.5f && CarVoice.possible(carContext) && CarVoice.allowed(carContext)) speak()
             }
-            override fun onStop(owner: LifecycleOwner) { hush() }
+            override fun onStop(owner: LifecycleOwner) { hush(); typing = false }
         })
     }
 
@@ -77,6 +85,7 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
 
     /** Listens for a place; a second tap stops it. */
     private fun speak() {
+        typing = false
         if (stopListening != null) { hush(); invalidate(); return }
         if (!CarVoice.allowed(carContext)) {
             // The question comes up on the phone, so it is only asked while the car is parked.
@@ -95,12 +104,15 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
 
     /** Looks for [q], or, when there is no such place, for the first of [others] that there is. */
     private fun search(q: String, now: Boolean, others: List<String> = emptyList()) {
+        val had = query.trim().length >= 2
         query = q
         job?.cancel()
-        if (q.trim().length < 2) { results = emptyList(); loading = false; invalidate(); return }
+        // The first letter changes nothing on the screen.
+        if (q.trim().length < 2) { results = emptyList(); loading = false; pending = false; if (had || !typing) invalidate(); return }
+        pending = true
         job = lifecycleScope.launch {
             if (!now) delay(400)
-            loading = true; invalidate()
+            loading = true; if (!typing) invalidate()
             // Near where the car is now: the phone's position when there is one, else where the car last reported to be.
             val fix = ui.guard.fix.value; val st = CarHub.status.value
             for (words in listOf(q) + others) {
@@ -108,7 +120,7 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
                     catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
                 if (results.isNotEmpty()) { if (words != q) { heard = words; query = words }; break }
             }
-            loading = false
+            loading = false; pending = false
             if (only && now && results.size == 1) { ui.safe("going there") { go(carContext, ui, results[0], goal) }; return@launch }
             invalidate()
         }
@@ -122,10 +134,11 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
 
     override fun onGetTemplate(): Template {
         val list = ItemList.Builder()
-        val typing = query.trim().length >= 2
-        if (results.isEmpty() && typing && !loading) list.setNoItemsMessage(tr("No places found"))
+        // While the first places for what is typed are on their way, what was there stays.
+        val asked = query.trim().length >= 2 && !(typing && results.isEmpty() && pending)
+        if (results.isEmpty() && asked && !loading) list.setNoItemsMessage(tr("No places found"))
         // With nothing typed: home and the known chargers (from charging costs on the phone), then the starred places.
-        val shown: List<Pair<Place, Int>> = if (typing) results.map { it to R.drawable.ic_car_route } else {
+        val shown: List<Pair<Place, Int>> = if (asked) results.map { it to R.drawable.ic_car_route } else {
             val cfg = no.lionflow.app.model.ChargeLog.places.value
             val chargePlaces = (listOfNotNull(cfg.home?.let { it.copy(name = it.name.ifBlank { tr("Home") }) }) + cfg.known)
                 .filter { it.lat != null && it.lon != null }
@@ -133,7 +146,7 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
             val starred = savedPlaces().filter { sp -> chargePlaces.none { (cp, _) -> no.lionflow.app.plan.Geo.km(cp.lat, cp.lon, sp.lat, sp.lon) < 0.1 } }
             chargePlaces + starred.map { it to R.drawable.ic_car_star }
         }
-        if (!typing && shown.isEmpty()) list.setNoItemsMessage(tr("No starred places yet."))
+        if (!asked && shown.isEmpty()) list.setNoItemsMessage(tr("No starred places yet."))
         for ((p, ic) in shown.take(12)) {
             list.addItem(Row.Builder().setTitle(p.name.ifBlank { "—" }).apply { if (p.detail.isNotBlank()) addText(p.detail) }
                 .setImage(carContext.icon(ic))
@@ -142,15 +155,15 @@ internal class TripSearchScreen(ctx: CarContext, private val ui: CarUi, first: S
         val b = SearchTemplate.Builder(object : SearchTemplate.SearchCallback {
             override fun onSearchTextChanged(searchText: String) {
                 // The field itself is empty while and after speaking; that doesn't stop it or clear what was found.
-                if (searchText.isBlank() && (stopListening != null || heard.isNotEmpty()) || searchText.isNotBlank() && searchText == heard) return
-                hush(); heard = ""; search(searchText, false)
+                if (searchText.isBlank() && (stopListening != null || heard.isNotEmpty()) || searchText.isNotBlank() && (searchText == heard || searchText == query)) return
+                hush(); heard = ""; typing = true; search(searchText, false)
             }
-            override fun onSearchSubmitted(searchText: String) { hush(); heard = ""; search(searchText, true) }
-        }).setHeaderAction(Action.BACK).setSearchHint(if (stopListening != null) tr("Listening…") else heard.ifEmpty { tr("Where to?") }).setShowKeyboardByDefault(false)
+            override fun onSearchSubmitted(searchText: String) { hush(); heard = ""; typing = false; search(searchText, true) }
+        }).setHeaderAction(Action.BACK).setSearchHint(if (stopListening != null) tr("Listening…") else heard.ifEmpty { tr("Where to?") }).setShowKeyboardByDefault(typing)
             .setInitialSearchText(query)
         // Our own microphone button: listens in the language of the country the car is in.
         if (CarVoice.possible(carContext)) b.setActionStrip(androidx.car.app.model.ActionStrip.Builder().addAction(
             Action.Builder().setIcon(carContext.icon(R.drawable.ic_car_mic)).setOnClickListener { ui.safe("listening") { speak() } }.build()).build())
-        return if (loading && results.isEmpty()) b.setLoading(true).build() else b.setItemList(list.build()).build()
+        return if (loading && results.isEmpty() && !typing) b.setLoading(true).build() else b.setItemList(list.build()).build()
     }
 }

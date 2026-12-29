@@ -24,6 +24,7 @@ import no.lionflow.app.nav.NavPoint
 import no.lionflow.app.plan.Place
 import no.lionflow.app.plan.Planner
 import no.lionflow.app.plan.SavedRoutes
+import no.lionflow.app.route.RouteService
 import no.lionflow.app.ui.fmtDistance
 import no.lionflow.app.ui.l10n.L10n
 import no.lionflow.app.ui.l10n.TimeFmt
@@ -40,6 +41,9 @@ import kotlin.math.roundToInt
  */
 internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, private val savedId: Long?, private val dest: Place?) : DrawnScreen(ctx, ui) {
     companion object {
+        /** What the planner says when it has nowhere to start from. */
+        private const val NO_START = "Choose where the trip starts"
+
         /** A trip saved on the phone. */
         fun saved(ctx: CarContext, ui: CarUi, id: Long) = TripScreen(ctx, ui, id, null)
         /** A trip to [dest], planned now from where the car is, with its battery now. */
@@ -47,7 +51,7 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
     }
 
     private val app = CarHub.app(carContext)
-    private val planner: Planner? = if (dest != null) Planner(lifecycleScope, app, ::statusHere, { CarHub.trips.value.orEmpty() }, { null }) else null
+    private val planner: Planner? = if (dest != null) Planner(lifecycleScope, app, ::statusHere, { CarHub.trips.value.orEmpty() }, { PhoneSpot.of(carContext, ui.guard) }) else null
 
     /** The car's status, placed where the phone (and so the car) is now: the car itself reports its position some minutes late. */
     private fun statusHere(): no.lionflow.app.model.VehicleStatus? {
@@ -77,19 +81,39 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
     private var waitingForCar = false
     private var phase = 0f
 
+    /** Plans the trip from where the car is. */
+    private fun setOff() {
+        val p = planner ?: return
+        lifecycleScope.launch {
+            // Wait for the car's status if it hasn't come yet.
+            if (CarHub.status.value == null) {
+                waitingForCar = true; redraw()
+                CarHub.refresh(carContext)
+                withTimeoutOrNull(20_000L) { CarHub.status.first { it != null } }
+                waitingForCar = false
+            }
+            // The car hasn't told where it is: the phone knows, as soon as it has a GPS signal.
+            if (CarHub.status.value?.lat == null && RouteService.hasLocation(carContext) && PhoneSpot.of(carContext, ui.guard) == null) {
+                finding = true; redraw()
+                withTimeoutOrNull(10_000L) { ui.guard.fix.first { it != null } }
+                finding = false
+            }
+            p.go()
+        }
+    }
+    private var finding = false
+
+    /** Tries again after a plan that failed; asks for the phone's location first when that is what is missing. */
+    private fun again() {
+        if (planner?.error == NO_START && !RouteService.hasLocation(carContext))
+            screenManager.push(LocationAskScreen(carContext) { ui.guard.stop(); ui.guard.start(); setOff() })
+        else setOff()
+    }
+
     init {
         if (planner != null && dest != null) {
             planner.to = dest
-            lifecycleScope.launch {
-                // The trip starts where the car is: wait for the car's status if it hasn't come yet.
-                if (CarHub.status.value == null) {
-                    waitingForCar = true
-                    CarHub.refresh(carContext)
-                    withTimeoutOrNull(20_000L) { CarHub.status.first { it != null } }
-                    waitingForCar = false
-                }
-                planner.go()
-            }
+            setOff()
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -134,7 +158,7 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
 
     override fun buttons(): List<Btn> {
         val refresh = Btn(R.drawable.ic_car_refresh) {
-            if (planner != null && planner.plan == null && planner.error != null) planner.go()
+            if (planner != null && planner.plan == null && planner.error != null) again()
             else {
                 savedId?.let { SavedRoutes.resetProgress(carContext, it) }
                 CarHub.refresh(carContext, force = true)
@@ -159,7 +183,7 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
 
     override fun tapped(key: String) {
         when (key) {
-            TripPaint.RETRY -> planner?.go()
+            TripPaint.RETRY -> again()
             TripPaint.NAV -> drive()
         }
     }
@@ -332,11 +356,11 @@ internal class TripScreen private constructor(ctx: CarContext, ui: CarUi, privat
         val m: TripModel = when {
             r != null && r.lat.size >= 2 -> ready(r, title, status, tone, k)
             savedId != null -> TripModel(tr("Saved routes"), "", Tone.MUTED, TripModel.FAILED, tr("This route was deleted."))
-            planner?.error != null -> {
+            planner?.error != null && !waitingForCar && !finding -> {
                 val e = planner.error ?: ""
-                TripModel(title, "", Tone.MUTED, TripModel.FAILED, tr(if (e == "Choose where the trip starts") "The car hasn't shared its position" else e), tr("Try again"))
+                TripModel(title, "", Tone.MUTED, TripModel.FAILED, tr(if (e == NO_START) PhoneSpot.problem(carContext) else e), tr(if (e == NO_START && !RouteService.hasLocation(carContext)) "Continue" else "Try again"))
             }
-            else -> TripModel(title, "", Tone.MUTED, TripModel.WAIT, tr(if (waitingForCar) "Getting the car's status…" else planner?.busy ?: "Planning…"), phase = phase)
+            else -> TripModel(title, "", Tone.MUTED, TripModel.WAIT, tr(if (waitingForCar) "Getting the car's status…" else if (finding) "Finding where you are…" else planner?.busy ?: "Planning…"), phase = phase)
         }
         TripPaint.draw(c, k, m, pressed, hits)
     }
