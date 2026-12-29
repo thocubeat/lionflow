@@ -269,6 +269,35 @@ jobs:
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
           changesNotSentForReview: true
 
+      # The watch app to everyone with the weekly release, once Wear OS is opted in to in Play Console.
+      - name: Upload the watch app to Google Play (production)
+        id: play_watch_production
+        if: ${{ env.HAS_PLAY_KEY == 'true' && vars.PLAY_PRODUCTION == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip play]') }}
+        continue-on-error: true
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: no.lionflow.app
+          releaseFiles: Android/Watch-LionFlow-${{ env.APP_VERSION_NAME }}.aab
+          releaseName: "${{ env.APP_VERSION_NAME }} watch"
+          track: "wear:production"
+          status: completed
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+
+      - name: Upload the watch app to Google Play (production, to send for review by hand)
+        if: ${{ steps.play_watch_production.outcome == 'failure' }}
+        continue-on-error: true
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: no.lionflow.app
+          releaseFiles: Android/Watch-LionFlow-${{ env.APP_VERSION_NAME }}.aab
+          releaseName: "${{ env.APP_VERSION_NAME }} watch"
+          track: "wear:production"
+          status: completed
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+          changesNotSentForReview: true
+
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
