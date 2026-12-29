@@ -125,7 +125,7 @@ internal class NavScreen(ctx: CarContext, ui: CarUi, private val live: Boolean =
 
     /** Where the car is: as the navigation knows it, else from the phone's GPS. */
     private fun here(): Navigator.Pos? = Navigator.pos.value?.takeIf { Navigator.state.value != null } ?: ui.guard.fix.value?.let { l ->
-        Navigator.Pos(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing() && l.speed > 1.5f) l.bearing.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000L)
+        Navigator.Pos(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing() && l.speed > 1.5f) l.bearing.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000L, sky = no.lionflow.app.nav.Sky.now())
     }
 
     private fun speed(): Float? = (if (Navigator.state.value?.testDrive == true) Navigator.pos.value?.speed?.toFloat() else ui.guard.speed.value) ?: here()?.speed?.toFloat()

@@ -30,9 +30,9 @@ class ParkGuard(private val ctx: CarContext) {
         private set
 
     /**
-     * How fast the car goes now, in m/s: from the phone's GPS while it has a good, fresh fix, else from the car. Some
-     * cars hand Android Auto a speed that is far off (about half the real one), so the GPS comes first here. Whether
-     * the car is parked is still decided from the car's own reading first.
+     * How fast the car goes now, in m/s: the car's own figure, corrected by what the satellites say (see [CarHub.meter]).
+     * Some cars hand Android Auto a speed that is far off. Whether the car is parked is still decided from the car's own
+     * reading first.
      */
     private val _speed = MutableStateFlow<Float?>(null)
     val speed: StateFlow<Float?> = _speed
@@ -47,13 +47,14 @@ class ParkGuard(private val ctx: CarContext) {
     private var carSpeedAt = 0L
     private var gpsStillSince = 0L
     private var gpsAt = 0L
-    private var started = false
+    private var started = false; private var sky = false
 
     private val speedListener = OnCarDataAvailableListener<Speed> { s ->
         val v: CarValue<Float> = s.displaySpeedMetersPerSecond
         if (v.status == CarValue.STATUS_SUCCESS && v.value != null) {
             carSpeed = Math.abs(v.value!!)
             carSpeedAt = System.currentTimeMillis()
+            CarHub.meter(ctx).car(carSpeed!!.toDouble(), android.os.SystemClock.elapsedRealtime())
             CarHub.carSpeed(carSpeed!!)
         }
         update()
@@ -64,7 +65,8 @@ class ParkGuard(private val ctx: CarContext) {
             val now = System.currentTimeMillis()
             gpsAt = now
             gpsSpeed = if (l.hasSpeed()) l.speed else null
-            gpsGood = l.hasSpeed() && l.accuracy < 25f && (!l.hasSpeedAccuracy() || l.speedAccuracyMetersPerSecond < 2f)
+            gpsGood = l.hasSpeed() && l.accuracy < 25f && (!l.hasSpeedAccuracy() || l.speedAccuracyMetersPerSecond < 2f) && (no.lionflow.app.nav.Sky.now() ?: 9) >= no.lionflow.app.nav.Sky.ENOUGH
+            gpsSpeed?.let { CarHub.meter(ctx).satellites(it.toDouble(), gpsGood, android.os.SystemClock.elapsedRealtime()) }
             if (l.accuracy < 100f) { _fix.value = l; CarHub.here.value = l }
             CarHub.power.gps(gpsSpeed?.toDouble()?.takeIf { gpsGood }, if (l.hasAltitude() && l.accuracy < 25f) l.altitude else null, android.os.SystemClock.elapsedRealtime())
             val still = l.hasSpeed() && l.speed < 1f && l.accuracy < 50f
@@ -106,6 +108,7 @@ class ParkGuard(private val ctx: CarContext) {
         try { hw?.addSpeedListener(ContextCompat.getMainExecutor(ctx), speedListener) } catch (_: Exception) { }
         try { hw?.addEnergyLevelListener(ContextCompat.getMainExecutor(ctx), energyListener) } catch (_: Exception) { }
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            no.lionflow.app.nav.Sky.start(ctx.applicationContext); sky = true
             try {
                 ctx.getSystemService(LocationManager::class.java)
                     .requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, gps, Looper.getMainLooper())
@@ -121,6 +124,8 @@ class ParkGuard(private val ctx: CarContext) {
         try { ctx.getCarService(CarHardwareManager::class.java).carInfo.removeEnergyLevelListener(energyListener) } catch (_: Exception) { }
         if (running == 0) CarHub.live.value = CarHub.Live(null, null)
         try { ctx.getSystemService(LocationManager::class.java).removeUpdates(gps) } catch (_: Exception) { }
+        if (sky) { sky = false; no.lionflow.app.nav.Sky.stop() }
+        CarHub.keepMeter(ctx)
     }
 
     /** Call regularly (e.g. every second) so stale readings expire. */
@@ -139,8 +144,7 @@ class ParkGuard(private val ctx: CarContext) {
             reason = if (now - gpsAt < 10_000) "Video is only available while parked" else "Can't confirm the car is parked (no speed from the car or GPS yet)"
         }
         _parked.value = p
-        val gps = gpsSpeed?.takeIf { now - gpsAt < 5_000 }
-        _speed.value = gps?.takeIf { gpsGood && now - gpsAt < 3_000 } ?: car ?: gps
+        _speed.value = CarHub.meter(ctx).now(android.os.SystemClock.elapsedRealtime())?.toFloat()
         if (now - gpsAt > 30_000) _fix.value = null
     }
 }

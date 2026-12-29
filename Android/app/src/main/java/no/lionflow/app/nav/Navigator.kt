@@ -40,7 +40,8 @@ object Navigator {
 
     /** Where the car is: from the phone's GPS, or made up while a test drive runs. */
     class Pos(val lat: Double, val lon: Double, val speed: Double?, val bearing: Double?, val accuracy: Double, /** SystemClock.elapsedRealtime() */ val at: Long,
-        /** Worked out in a tunnel, and not to move on until there are satellites again. */ val waits: Boolean = false)
+        /** Worked out in a tunnel, and not to move on until there are satellites again. */ val waits: Boolean = false,
+        /** The satellites it is worked out from, when the phone tells. */ val sky: Int? = null)
 
     class State(
         val phase: Phase,
@@ -264,10 +265,10 @@ object Navigator {
         if (testDrive && _state.value?.phase == Phase.DRIVING) return
         val t = tracker
         if (t != null && _state.value?.phase == Phase.DRIVING) {
-            val x = NavTracker.Fix(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing() && l.speed > 1.5f) l.bearing.toDouble() else null, l.accuracy.toDouble())
+            val x = NavTracker.Fix(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing() && l.speed > 1.5f) l.bearing.toDouble() else null, l.accuracy.toDouble(), Sky.now())
             if (!coast.believes(x, l.provider == LocationManager.GPS_PROVIDER, t.off(x, coast.since), now)) return
         }
-        moved(Pos(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing() && l.speed > 1.5f) l.bearing.toDouble() else null, l.accuracy.toDouble(), now))
+        moved(Pos(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing() && l.speed > 1.5f) l.bearing.toDouble() else null, l.accuracy.toDouble(), now, sky = Sky.now()))
     }
 
     @SuppressLint("MissingPermission")
@@ -275,7 +276,7 @@ object Navigator {
         val a = app ?: return
         if (listening || !RouteService.hasLocation(a)) return
         val lm = a.getSystemService(LocationManager::class.java) ?: return
-        listening = true
+        listening = true; Sky.start(a)
         for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) try {
             if (p in lm.allProviders) lm.requestLocationUpdates(p, 1_000L, 0f, gps, Looper.getMainLooper())
         } catch (_: Exception) { }
@@ -283,7 +284,7 @@ object Navigator {
 
     private fun unlisten() {
         if (!listening) return
-        listening = false
+        listening = false; Sky.stop()
         try { app?.getSystemService(LocationManager::class.java)?.removeUpdates(gps) } catch (_: Exception) { }
     }
 

@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 
 /** Where the car is on a route: fed with positions, it says how far along the car is, what comes next, and when it has left the route. */
 class NavTracker(val r: NavRoute) {
-    class Fix(val lat: Double, val lon: Double, val speed: Double?, val bearing: Double?, val accuracy: Double)
+    class Fix(val lat: Double, val lon: Double, val speed: Double?, val bearing: Double?, val accuracy: Double, /** The satellites it is worked out from, when the phone tells. */ val sky: Int? = null)
 
     class Progress(
         /** Metres from the start of the route, and the place on the road that is. */

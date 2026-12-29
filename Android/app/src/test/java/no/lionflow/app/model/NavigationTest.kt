@@ -227,6 +227,10 @@ class NavigationTest {
         assertTrue(!c.believes(fix(0.0, 30.0), true, 5.0, t + 1_500)); assertTrue(!c.believes(fix(0.0, 900.0), false, 700.0, t + 20_000))
         var at = 0.0
         for (i in 2..61) at = c.next(null, t + i * 1_000L, 9_000.0)!!
+        // Positions that look good, but have no satellites behind them; or that are somewhere else once in a while.
+        fun told(sky: Int?, acc: Double = 9.0) = NavTracker.Fix(0.0, 0.0, 20.0, 0.0, acc, sky)
+        for (i in 0..20) assertTrue(!c.believes(told(0), true, 80.0, t + 61_500)); for (i in 0..5) assertTrue(!c.believes(told(null), true, 80.0, t + 61_500))
+        assertTrue(!c.believes(told(2), true, 10.0, t + 61_500))
         assertEquals(960.0 + 61 * 20, at, 1.0); assertTrue(c.guessing); assertEquals(960.0, c.since, 0.0)
         for (i in 62..400) at = c.next(null, t + i * 1_000L, 9_000.0)!!
         assertEquals("waits at the end of the tunnel", 3_994.0, at, 0.1)

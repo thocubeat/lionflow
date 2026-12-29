@@ -58,6 +58,12 @@ object CarHub {
     private var speed = 0f; private var speedAt = 0L
     fun carSpeed(v: Float) { speed = v; speedAt = android.os.SystemClock.elapsedRealtime(); power.carSpeed(v.toDouble(), speedAt) }
 
+    private var meter: no.lionflow.app.model.SpeedMeter? = null
+    /** The speed that is shown. How the car's own figure has to be corrected is kept from one drive to the next. */
+    fun meter(ctx: Context) = meter ?: no.lionflow.app.model.SpeedMeter(app(ctx).settings.raw(SPEED_RATIO).toDoubleOrNull()).also { meter = it }
+    fun keepMeter(ctx: Context) { meter?.ratio?.let { r -> app(ctx).settings.setRaw(SPEED_RATIO, String.format(java.util.Locale.US, "%.3f", r)) } }
+    private const val SPEED_RATIO = "carSpeedRatio"
+
     /** How hard the car works now, for the gauge on the driver's display. */
     val power = no.lionflow.app.model.DrivePower()
     /** The speed the car itself tells, in m/s, when it does. */

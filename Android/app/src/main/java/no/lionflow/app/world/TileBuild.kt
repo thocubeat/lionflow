@@ -435,20 +435,37 @@ class TileBuild(private val src: Source, private val dem: Dem, private val satel
                 }
             }
         }
+        val edge = l.extent
+        fun touches(p: IntArray, x: Int, y: Int, far: Double): Boolean {
+            for (i in 0 until p.size / 2 - 1) {
+                val ax = p[2 * i].toDouble(); val ay = p[2 * i + 1].toDouble(); val vx = p[2 * i + 2] - ax; val vy = p[2 * i + 3] - ay; val l2 = vx * vx + vy * vy
+                val f = if (l2 > 0) (((x - ax) * vx + (y - ay) * vy) / l2).coerceIn(0.0, 1.0) else 0.0; if (hypot(x - ax - vx * f, y - ay - vy * f) < far) return true
+            }
+            return false
+        }
+        /** Whether a tunnel comes out into the open at its corner [i]: a road goes on from there. Where one tunnel meets another inside the hill, the map has an end too. */
+        fun opens(u: Raw, i: Int): Boolean {
+            val x = u.p[2 * i]; val y = u.p[2 * i + 1]
+            return x in 0 until edge && y in 0 until edge && (dark[key(x, y)] ?: 0) == 1 && under.none { it !== u && touches(it.p, x, y, 2.5 / s) } && lines.any { it.k.rank >= 3 && it.k.style != 3 && touches(it.p, x, y, 2.5 / s) }
+        }
+        val open = under.map { u -> opens(u, 0) to opens(u, u.p.size / 2 - 1) }
+        // No more than a passage under another road or a railway: no hill to drive into there, so it is a road like any other.
+        val low = under.filterIndexed { i, u -> open[i].first && open[i].second && (1 until u.p.size / 2).sumOf { j -> hypot((u.p[2 * j] - u.p[2 * j - 2]).toDouble(), (u.p[2 * j + 1] - u.p[2 * j - 1]).toDouble()) } * s < 45 }.toHashSet()
+        lines += low
         lines.sortWith(compareBy({ it.bridge }, { it.k.rank }))
         t.roadSplit = -1
-        val edge = l.extent
         for (line in lines) {
             if (line.bridge && t.roadSplit < 0) t.roadSplit = t.roadIdx.n
             inside(line, edge, s, { x, y -> (meet[key(x, y)] ?: 0) >= 3 }) { road(t, it) }
         }
         if (t.roadSplit < 0) t.roadSplit = t.roadIdx.n
-        for (u in under) {
+        for ((which, u) in under.withIndex()) {
+            if (u in low) continue
             val p = u.p; val n = p.size / 2; val ux = DoubleArray(n) { p[2 * it] * s }; val uy = DoubleArray(n) { -p[2 * it + 1] * s }
             t.tunnels += Way(FloatArray(n) { ux[it].toFloat() }, FloatArray(n) { uy[it].toFloat() })
-            inside(u, edge, s, { _, _ -> false }) { l -> tube(t, l, (dark[key(p[0], p[1])] ?: 0) == 1, (dark[key(p[2 * n - 2], p[2 * n - 1])] ?: 0) == 1) }
+            inside(u, edge, s, { _, _ -> false }) { l -> tube(t, l, open[which].first, open[which].second) }
             for (i in listOf(0, n - 1)) {
-                if (p[2 * i] !in 0 until edge || p[2 * i + 1] !in 0 until edge || (dark[key(p[2 * i], p[2 * i + 1])] ?: 0) > 1) continue
+                if (!(if (i == 0) open[which].first else open[which].second)) continue
                 val o = if (i == 0) 1 else n - 2
                 val dx = ux[i] - ux[o]; val dy = uy[i] - uy[o]; val q = hypot(dx, dy)
                 if (q > 0.1) mouths += Mouth(ux[i], uy[i], dx / q, dy / q, u.k.wide / 2 + 0.9)

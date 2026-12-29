@@ -1,5 +1,7 @@
 package no.lionflow.app.model
 
+import no.lionflow.app.world.Bored
+import no.lionflow.app.world.Bores
 import no.lionflow.app.world.Dem
 import no.lionflow.app.world.Earcut
 import no.lionflow.app.world.Gl
@@ -161,7 +163,7 @@ class WorldTest {
         for (i in 0 until 400) { w.frame(0.001 * (i + 1)); if (w.ready && !w.waiting) break; Thread.sleep(15) }
         for (i in 1..sec * 30) {
             val t = i / 30.0; if (i % 30 == 0) fix(i / 30, v * t)?.let { p = it }
-            w.moved(World.Pose(p.lat, p.lon, p.heading, p.speed, null, p.at, p.wrong, car)); w.frame(t)
+            w.moved(World.Pose(p.lat, p.lon, p.heading, p.speed, null, p.at, p.wrong, car, p.sky)); w.frame(t)
             val q = w.place(); seen(t, (q[0] - x0) * span - v * t, (y0 - q[1]) * span, w.low)
         }
         w.close()
@@ -202,6 +204,49 @@ class WorldTest {
             }
             w.close(); assertEquals(emptyList<String>(), said)
         }
+    }
+
+    /** Out of a tunnel only where it comes out: the phone still tells positions that look good, but no satellites are behind them. */
+    @Test fun staysInTheTunnelWithoutSatellites() {
+        val from = 0.25 - 100 / side; val a = 100.0; val b = 100 + side / 2; val v = 20.0; val wrongly = ArrayList<Double>(); var worst = 0.0
+        val r = java.util.Random(3); var drift = 0.0
+        under(from, ((b + 200) / v).toInt(), v, 0.0, { s, m ->
+            if (m < a - 15 || m > b + 30) spot(from, m, 3.0, s.toDouble(), v).let { World.Pose(it.lat, it.lon, it.heading, it.speed, null, it.at, 5.0, null, 14) }
+            else { drift += 6 + r.nextDouble() * 4; spot(from, m - drift / 3, drift, s.toDouble(), v).let { World.Pose(it.lat, it.lon, it.heading, it.speed, null, it.at, 9.0, null, if (s % 7 == 0) 2 else 0) } }
+        }, null, { m, t -> spot(from, m, 3.0, t, v) }) { t, behind, north, low -> val m = v * t; if (m > a + 25 && m < b - 25) { if (!low) wrongly += m; worst = maxOf(worst, abs(north)) } }
+        assertTrue("jumps out at ${wrongly.size}: ${wrongly.take(3)} … ${wrongly.takeLast(3)}", wrongly.isEmpty()); assertTrue("$worst m beside the road", worst < 5)
+    }
+
+    /** In the lane one drives in, inside the tunnel too, with as many lanes as the tunnel has. */
+    @Test fun keepsItsLaneInTheTunnel() {
+        val y0 = (ty + 2000.0 / 4096) / 16_384; val x0 = (tx + 0.1) / 16_384; val span = Merc.span(y0)
+        fun way(tags: Map<String, String>, back: Boolean = false): List<Bored> { val la = doubleArrayOf(Merc.lat(y0), Merc.lat(y0)); val lo = doubleArrayOf(Merc.lon((tx + 0.2) / 16_384), Merc.lon((tx + 0.8) / 16_384)); if (back) lo.reverse(); return listOf(Bored.of(la, lo) { tags[it] ?: "" }!!) }
+        val main = mapOf("highway" to "primary"); val cases = listOf(null to 1.98, way(main + ("lanes" to "2")) to 1.63, way(main + ("lanes" to "3") + ("lanes:forward" to "2")) to 3.25, way(main + ("lanes" to "4") + ("oneway" to "yes")) to 4.9, way(main + ("lanes" to "1")) to 0.0)
+        for ((known, want) in cases) for (route in listOf(true, false)) {
+            val w = World(nothing, object : Source by source { override fun map(z: Int, x: Int, y: Int) = hill; override fun tunnels(z: Int, x: Int, y: Int) = known ?: emptyList() }, null, { }, hasten = true)
+            w.level = 1; w.size(1280, 720, 0f, 0f, 1280f, 720f); w.clock = 1_750_000_000_000L
+            if (route) w.route = World.Line(DoubleArray(300) { Merc.lat(y0) }, DoubleArray(300) { Merc.lon(x0 + it * 10.0 / span) }, DoubleArray(300) { it * 10.0 })
+            val a = (0.25 - 0.1) * side
+            fun pose(t: Double) { val d = a - 60 + 20 * t; w.moved(World.Pose(Merc.lat(y0), Merc.lon(x0 + d / span), 90.0, 20.0, if (route) d else null, t)) }
+            pose(0.0); for (i in 0 until 400) { w.frame(0.001 * (i + 1)); if (w.ready && !w.waiting && i > 30) break; Thread.sleep(15) }
+            for (i in 1..360) { if (i % 30 == 0) pose(i / 30.0); w.frame(i / 30.0); if (i % 60 == 0) Thread.sleep(30) }
+            assertTrue(w.low); assertEquals("to the right of the middle, with a route: $route, lanes: ${known?.get(0)?.let { "${it.ahead}+${it.back}" }}", -want, (y0 - w.place()[1]) * span, 0.35); w.close()
+        }
+        // Drawn the other way: the lanes change places.
+        val b = Bores(way(main + ("lanes" to "3") + ("lanes:forward" to "2"), back = true)); val (t, same) = b.at((tx + 0.5) / 16_384, y0, kotlin.math.PI / 2, span)!!; assertTrue(!same && t.ahead == 2 && t.back == 1)
+        assertEquals(null, Bored.of(doubleArrayOf(1.0, 2.0), doubleArrayOf(1.0, 2.0)) { "" })
+    }
+
+    /** A road that joins in the middle of a tunnel ends there on the map; that isn't an opening in the hill. A short passage under something has none either. */
+    @Test fun aTunnelOpensOnlyWhereARoadGoesOn() {
+        fun tile(more: List<Triple<Int, List<Pair<Int, Int>>, Map<String, String>>>) = Out().bytes(3, layer("transportation", listOf(
+            Triple(2, listOf(-64 to 2000, 1024 to 2000), mapOf("class" to "primary")), Triple(2, listOf(3072 to 2000, 4160 to 2000), mapOf("class" to "primary")), Triple(2, listOf(1024 to 2000, 3072 to 2000), mapOf("class" to "primary", "brunnel" to "tunnel"))) + more)).done()
+        fun build(b: ByteArray) = TileBuild(object : Source by source { override fun map(z: Int, x: Int, y: Int) = b }, Dem(source), false).near(tx, ty)!!
+        val plain = build(tile(emptyList())); assertEquals(1, plain.tubes.size); assertEquals(4, plain.tubes[0].mouths.size)
+        val joined = build(tile(listOf(Triple(2, listOf(2000 to 1000, 2000 to 1500), mapOf("class" to "primary")), Triple(2, listOf(2000 to 1500, 2000 to 2000), mapOf("class" to "primary", "brunnel" to "tunnel")))))
+        assertEquals(2, joined.tubes.size); assertEquals("only where it starts", 2, joined.tubes[1].mouths.size)
+        val under = build(tile(listOf(Triple(2, listOf(500 to 3000, 1000 to 3000), mapOf("class" to "primary")), Triple(2, listOf(1000 to 3000, 1060 to 3000), mapOf("class" to "primary", "brunnel" to "tunnel")), Triple(2, listOf(1060 to 3000, 1500 to 3000), mapOf("class" to "primary")))))
+        assertEquals("a passage is a road like any other", 1, under.tubes.size)
     }
 
     @Test fun aStreetOverATunnelIsNotTheTunnel() {

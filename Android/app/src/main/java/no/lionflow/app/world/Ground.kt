@@ -23,6 +23,8 @@ interface Source {
     fun warm(z: Int, x: Int, y: Int) {}
     /** What building a tile needs from the net, in parts that can be fetched at the same time. */
     fun parts(z: Int, x: Int, y: Int): List<() -> Unit> = emptyList()
+    /** The tunnels in a tile with their lanes, or null when it couldn't be had. */
+    fun tunnels(z: Int, x: Int, y: Int): List<Bored>? = null
 }
 
 /** The flat map of the world: 0–1 from west to east and from north to south. */

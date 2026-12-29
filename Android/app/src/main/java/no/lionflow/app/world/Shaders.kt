@@ -363,7 +363,7 @@ void main() {
 """
     const val ROUTE_F = HEAD + LIGHT + """
 in vec3 vP; in vec3 vT; in float vW;
-uniform vec3 uCol; uniform vec3 uBack; uniform float uClear; uniform float uAlong; uniform float uGhost; uniform float uDeep; uniform float uEnd;
+uniform vec3 uCol; uniform vec3 uBack; uniform float uClear; uniform float uAlong; uniform float uGhost; uniform float uUnder; uniform float uEnd;
 out vec4 o;
 void main() {
   float x = abs(vT.x); float e = max(fwidth(vT.x), .002);
@@ -379,7 +379,7 @@ void main() {
   c *= mix(1., .82 + .18 * shade(vP, vec3(0., 0., 1.)), day);
   float halo = exp(-max(x - 1., 0.) * 7.) * smoothstep(1.5, 1.2, x) * (1. - past);
   float a = max(in0 * mix(mix(uClear * (.80 + .20 * x), 1., max(rim, arrow)), .55, past), halo * mix(.20, .38, uNight));
-  if (vT.z > .5) a *= mix(.45, 1., uDeep);                          // through a tunnel: faint from outside, clear once in it
+  a *= mix(1., uUnder, smoothstep(.2, .6, vT.z));                   // through a tunnel
   a *= smoothstep(uEnd, uEnd * .85, length(vP.xy)) * mix(1., .26, uGhost);
   o = done(haze(c, vP) , a);
 }
@@ -478,38 +478,46 @@ void main() { float a = aTint.a * 6.2832; float s = sin(a); float c = cos(a); ve
 
     /** The inside of a tunnel. What each corner says: metres to the right of the middle, metres over the road, metres along, and 0 the road, 1 the walls and the roof, 2 the open end. */
     const val HALL_V = HEAD + """
-layout(location=0) in vec3 aPos; layout(location=1) in vec4 aTex;
+layout(location=0) in vec3 aPos; layout(location=1) in vec4 aTex; layout(location=2) in vec4 aDim;
 uniform mat4 uVP; uniform vec3 uTile;
-out vec3 vP; out vec4 vT;
-void main() { vP = aPos + uTile; vT = aTex; gl_Position = uVP * vec4(vP, 1.); }
+out vec3 vP; out vec4 vT; out vec4 vD;
+void main() { vP = aPos + uTile; vT = aTex; vD = aDim; gl_Position = uVP * vec4(vP, 1.); }
 """
     const val HALL_F = HEAD + LIGHT + """
-in vec3 vP; in vec4 vT;
-uniform vec4 uSize;    // half the road, half the tunnel, how high the walls stand, how high the roof is
-uniform vec3 uCentre;  // the line in the middle; none when it is black
+in vec3 vP; in vec4 vT; in vec4 vD; // half the road, the lanes the same way, those the other way, and how wide one is (0: no lines between them)
+uniform float uLeft;   // -1 where one drives on the left
+uniform vec3 uCentre;  // the line between the directions
 uniform float uExit;   // where it comes out, in metres along
 uniform vec3 uDay;     // the light out there
 uniform vec3 uCol; uniform vec3 uBand; // the route: its colour; whether it is there, metres to the right, and where the car is
 out vec4 o;
 float line(float x, float at, float w, float e) { return clamp((w - abs(x - at)) / e + .5, 0., 1.); }
 void main() {
-  vec3 dust = vec3(.060, .056, .050);
+  vec3 dust = vec3(.060, .056, .050); float high = 2.9; float roofZ = 5.4 + .22 * vD.x;
   if (vT.w > 1.5) { o = done(uExit > 1e8 ? dust : uDay * 1.5, 1.); return; }
   float x = vT.x; float z = vT.y; float s = vT.z; float es = max(fwidth(s), .001); float ex = max(fwidth(x), .001); float ez = max(fwidth(z), .001);
   bool road = vT.w < .5;
   // A lamp in the roof for every 14 metres.
-  float q = mod(s, 14.) - 7.; float up = uSize.w - z; vec3 l = vec3(0.); float far = smoothstep(4., 14., es);
-  for (int k = -1; k <= 1; k++) { float a = q + float(k) * 14.; float d2 = a * a * .8 + x * x * .6 + up * up + (road ? .6 : 3.5); float c = road ? up : max(abs(x) * .75, .8); l += vec3(1., .90, .74) * c * 30. / (d2 * sqrt(d2)); }
+  float q = mod(s, 14.) - 7.; float up = roofZ - z; float lx = vD.x > 6. ? abs(x) - vD.x * .45 : x; vec3 l = vec3(0.); float far = smoothstep(4., 14., es);
+  for (int k = -1; k <= 1; k++) { float a = q + float(k) * 14.; float d2 = a * a * .8 + lx * lx * .6 + up * up + (road ? .6 : 3.5); float c = road ? up : max(abs(x) * .75, .8); l += vec3(1., .90, .74) * c * 30. / (d2 * sqrt(d2)); }
   l = mix(l, vec3(1., .90, .74) * (road ? .75 : .55), far) + vec3(.075, .080, .095);
   float n = texture(uNoise, vec2(s, road ? x : z + x) * .11).r; float n2 = texture(uNoise, vec2(s, road ? x : z - x) * .025).r;
   vec3 c; vec3 own = vec3(0.);
   if (road) {
     c = vec3(.105, .108, .115) * (.75 + .5 * n) * (.85 + .3 * n2);
-    c = mix(c, vec3(.23, .23, .225), smoothstep(-ex, ex, abs(x) - uSize.x - .12));                                 // beside the road
-    float paint = line(abs(x), uSize.x - .22, .075, ex); vec3 col = vec3(.72);
+    c = mix(c, vec3(.23, .23, .225), smoothstep(-ex, ex, abs(x) - vD.x - .12));                                 // beside the road
+    float paint = line(abs(x), vD.x - .18, .075, ex); vec3 col = vec3(.72);
     float dash = mod(s, 12.); float on = mix(clamp((3. - dash) / es + .5, 0., 1.) * clamp(dash / es + .5, 0., 1.), .3, smoothstep(3., 9., es));
-    float mid = line(x, 0., .075, ex) * on * step(.01, dot(uCentre, vec3(1.)));
-    c = mix(c, col, paint * .85); c = mix(c, uCentre, mid);
+    c = mix(c, col, paint * .85);
+    if (vD.w > .5) {
+      float same = floor(vD.y + .5); float all = same + floor(vD.z + .5);
+      // From the right: first the lines between the lanes the same way, then the one between the directions.
+      float k = floor((all * .5 * vD.w - x * uLeft) / vD.w + .5); float at = (all * .5 - k) * vD.w * uLeft;
+      if (k > .5 && k < all - .5) {
+        bool centre = k == same; bool whole = centre && all > 2.5;
+        c = mix(c, centre ? uCentre : col, whole ? line(abs(x - at), .14, .06, ex) : line(x, at, .075, ex) * on);
+      }
+    }
     if (uBand.x > .5) {
       float b = abs(x - uBand.y) / 1.55; float past = smoothstep(uBand.z + 1., uBand.z - 1., s); float eb = ex / 1.55;
       float in0 = clamp((1. - b) / eb + .5, 0., 1.); float rim = smoothstep(.74, .94, b);
@@ -518,14 +526,14 @@ void main() {
       own = (uCol * (.62 + .5 * rim) + vec3(1.1) * arrow * .8) * in0 * (1. - past); c *= 1. - in0 * (1. - past) * .85;
     }
   } else {
-    float roof = smoothstep(uSize.z - ez, uSize.z + ez, z);
+    float roof = smoothstep(high - ez, high + ez, z);
     float seam = 1. - .35 * line(mod(s, 6.), 3., .035, es) * (1. - smoothstep(.5, 2., es));
     vec3 panel = vec3(.40, .415, .42) * (.90 + .2 * n2) * seam * (.72 + .28 * smoothstep(0., 1.1, z));
     float n3 = texture(uNoise, vec2(s, z + x) * .43).r;
     vec3 rock = vec3(.100, .098, .096) * (.62 + .5 * n + .35 * n3) * (.8 + .4 * n2);
-    c = mix(panel, rock, roof); c *= 1. - .6 * line(z, uSize.z, .06, ez);
+    c = mix(panel, rock, roof); c *= 1. - .6 * line(z, high, .06, ez);
     // The lamps, and small lights along the wall.
-    float lamp = roof * line(x, 0., .20, ex) * mix(line(q, 0., 1.1, es), .16, smoothstep(5., 14., es)); own += vec3(1., .94, .80) * lamp * 7.;
+    float lamp = roof * line(lx, 0., .20, ex) * mix(line(q, 0., 1.1, es), .16, smoothstep(5., 14., es)); own += vec3(1., .94, .80) * lamp * 7.;
     float r = mod(s, 21.) - 10.5; own += vec3(1., .42, .05) * line(r, 0., .10, es) * line(z, .85, .06, ez) * 1.6 * (1. - smoothstep(.6, 2.5, es));
   }
   c = c * l * 1.25 + own;

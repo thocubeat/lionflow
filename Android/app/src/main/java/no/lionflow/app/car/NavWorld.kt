@@ -36,7 +36,9 @@ import no.lionflow.app.car.ui.Palette
 import no.lionflow.app.nav.NavRoute
 import no.lionflow.app.nav.Navigator
 import no.lionflow.app.world.Art
+import no.lionflow.app.world.Bored
 import no.lionflow.app.world.Gl
+import no.lionflow.app.world.Merc
 import no.lionflow.app.world.Source
 import no.lionflow.app.world.World
 import no.lionflow.app.world.leftHand
@@ -105,7 +107,7 @@ internal class NavWorld(private val ctx: Context, private val log: (String, Thro
         if (r != null) st.tunnels?.let { (l, list) -> if (l === shownLine) Navigator.tunnels(r, list) }
         val p = s?.progress
         val on = r != null && p != null && p.offM < 40.0
-        val pose = World.Pose(here.lat, here.lon, here.bearing, if (here.waits) 0.0 else here.speed ?: 0.0, if (on) p!!.along else null, here.at / 1000.0, here.accuracy, no.lionflow.app.car.CarHub.carSpeed())
+        val pose = World.Pose(here.lat, here.lon, here.bearing, if (here.waits) 0.0 else here.speed ?: 0.0, if (on) p!!.along else null, here.at / 1000.0, here.accuracy, CarHub.carSpeed(), here.sky)
         val stops = if (r == null) emptyList() else s.points.mapIndexed { i, q -> World.Stop(q.lat, q.lon, if (i == s.points.size - 1) World.GOAL else if (q.charging) World.CHARGER else World.WAY) }
         val turn = s?.step?.takeIf { on && !it.turn.arrives }?.m
         st.set(Now(pose, stops, turn, closer, flat, w, h, RectF(free)))
@@ -349,6 +351,23 @@ internal class WorldSource(private val ctx: Context) : Source {
         val dx = if (!near) listOf(0, -1, 1) else listOf(0, if (x % 2 == 0) -1 else 1); val dy = if (!near) listOf(0, -1, 1) else listOf(0, if (y % 2 == 0) -1 else 1)
         val n = 1 shl dz
         return dy.flatMap { j -> dx.map { i -> Pair((hx + i + n) % n, hy + j) } }.filter { it.second in 0 until n && !File(dir, "height/$dz/${it.first}/${it.second}.png").exists() }.map { (a, b) -> { height(dz, a, b); Unit } }
+    }
+
+    /** From OpenStreetMap itself, as the map tiles leave the number of lanes out. Only asked for where there are tunnels, and kept for long. */
+    override fun tunnels(z: Int, x: Int, y: Int): List<Bored>? {
+        val n = (1 shl z).toDouble(); val box = String.format(java.util.Locale.US, "%.5f,%.5f,%.5f,%.5f", Merc.lat((y + 1) / n), Merc.lon(x / n), Merc.lat(y / n), Merc.lon((x + 1) / n))
+        val q = java.net.URLEncoder.encode("[out:json][timeout:20];way[highway~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$\"][tunnel]($box);out tags geom;", "UTF-8")
+        val f = File(dir, "tunnels/$z/$x/$y.json")
+        val b = get(f, 60, "https://overpass-api.de/api/interpreter?data=$q", "https://overpass.private.coffee/api/interpreter?data=$q") ?: return null
+        return try {
+            val j = JSONObject(String(b)); val list = j.getJSONArray("elements")
+            // A server that is too busy answers with nothing and a remark.
+            if (list.length() == 0 && j.has("remark")) { f.delete(); return null }
+            (0 until list.length()).mapNotNull { i ->
+                val w = list.getJSONObject(i); val t = w.optJSONObject("tags") ?: return@mapNotNull null; val g = w.optJSONArray("geometry") ?: return@mapNotNull null
+                Bored.of(DoubleArray(g.length()) { g.getJSONObject(it).getDouble("lat") }, DoubleArray(g.length()) { g.getJSONObject(it).getDouble("lon") }) { k -> t.optString(k) }
+            }
+        } catch (_: Exception) { f.delete(); null }
     }
 
     override fun photo(z: Int, x: Int, y: Int, n: Int): IntArray? {

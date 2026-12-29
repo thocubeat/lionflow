@@ -57,10 +57,16 @@ class NavCoast {
         if (!satellites) return !on && !inside
         if (x.accuracy >= 60) return false
         if (!inside) return true
+        if (!real(x.accuracy, x.sky)) { odd = 0; return false }
         // From full speed to standing still, just when the satellites are lost: the last place, told again and again.
-        if (speed > 6 && (x.speed ?: 0.0) < 2 && x.accuracy > 12) return false
-        return x.accuracy < 20 || off < 40
+        if (speed > 6 && (x.speed ?: 0.0) < 2 && (x.accuracy > 12 || off > 40) && now - sureAt < 15_000) return false
+        val end = tunnel(if (on) along else sure)!!.second
+        if (off < 40 || end != Double.MAX_VALUE && (if (on) along else sure) > end - 150) { odd = 0; return true }
+        // Somewhere else than in the tunnel: only when it says so again and again.
+        if ((x.speed ?: 0.0) > 2 && ++odd >= (if (x.sky != null) 4 else 8)) { odd = 0; return true }
+        return false
     }
+    private var odd = 0
 
     /** Where the car most likely is now, or null when there is no reason to guess. [car]: as in [sure]. [end]: not beyond this place (the next stop). */
     fun next(car: Double?, now: Long, end: Double): Double? {
@@ -83,6 +89,9 @@ class NavCoast {
     fun pace(car: Double?): Double = if (car != null && ratio != null) abs(car * ratio!!) else speed
 
     companion object {
+        /** In a tunnel: whether a position really comes from satellites, and isn't one the phone only guesses. */
+        fun real(accuracy: Double, sky: Int?): Boolean = if (sky != null) sky >= 4 && accuracy <= 35 else accuracy <= 18
+
         const val WAIT_MS = 2_000L
         /** The longest road tunnel takes about twenty minutes. */
         const val MOST_MS = 30 * 60_000L
