@@ -41,6 +41,7 @@ import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.dialog.Alert
 import androidx.wear.compose.material.dialog.Dialog
+import androidx.wear.compose.material.scrollAway
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
@@ -218,7 +219,8 @@ fun WearApp(vm: WearVm = viewModel()) {
     var garageMenu by remember { mutableStateOf(false) }
     val list = rememberScalingLazyListState()
 
-    Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(scalingLazyListState = list) }) {
+    // The time follows the list up, so it never lies on top of the rows.
+    Scaffold(timeText = { TimeText(Modifier.scrollAway(list)) }, positionIndicator = { PositionIndicator(scalingLazyListState = list) }) {
         ScalingLazyColumn(Modifier.fillMaxWidth(), state = list, horizontalAlignment = Alignment.CenterHorizontally) {
             item { Text(st?.name ?: stringResource(R.string.app_name), color = Lime, fontWeight = FontWeight.Bold) }
             if ((st?.cars ?: 1) > 1) item { Chip(label = { Text("⇄ " + stringResource(R.string.switch_car)) }, onClick = { vm.nextCar() }, enabled = !busy, colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth()) }
