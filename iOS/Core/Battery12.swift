@@ -9,6 +9,7 @@ enum Battery12 {
     /// Below this a parked car's 12 V battery is getting weak; waking it again only makes it worse.
     static let lowVolts = 12.0
     static let lowPercent = 40.0
+    static let levelAbove = 16.0
     private static let key = "battery12.v"
 
     /// The reading in a status, or nil when the car doesn't share it (some cars send 0 then: not a reading).
@@ -18,14 +19,18 @@ enum Battery12 {
         return v.isNaN || v < 5 ? nil : v
     }
 
+    /// A 12 V battery never reads above about 15 V, even while the car charges it, so anything higher is a level (%).
+    /// Some cars send a low level such as 25, which is not volts either.
+    static func isLevel(_ v: Double) -> Bool { v > levelAbove }
+
     /// The reading as a level in %: as is when the car sends a level, else from the volts of a resting lead-acid
     /// battery (11.8 V empty, 12.6 V full; more while the car runs and charges it counts as full).
-    static func percent(_ v: Double) -> Int { v > 30 ? min(100, max(0, v.roundToInt)) : min(100, max(0, ((v - 11.8) / 0.8 * 100).roundToInt)) }
+    static func percent(_ v: Double) -> Int { isLevel(v) ? min(100, max(0, v.roundToInt)) : min(100, max(0, ((v - 11.8) / 0.8 * 100).roundToInt)) }
 
-    static func label(_ v: Double) -> String { v > 30 ? "\(v.roundToInt) %" : Fmt.fixed(v, 1) + " V" }
+    static func label(_ v: Double) -> String { isLevel(v) ? "\(v.roundToInt) %" : Fmt.fixed(v, 1) + " V" }
 
     /// Values under 5 V (or 0 %) are "no reading" on some cars, not a flat battery.
-    static func isLow(_ v: Double) -> Bool { v > 30 ? v < lowPercent : (v >= 5 && v < lowVolts) }
+    static func isLow(_ v: Double) -> Bool { isLevel(v) ? v < lowPercent : (v >= 5 && v < lowVolts) }
 
     /// Remembers the newest reading, also across restarts.
     static func note(_ raw: JSONObject, _ defaults: UserDefaults = .standard) {

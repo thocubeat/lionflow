@@ -16,6 +16,7 @@ object Battery12 {
     /** Below this a parked car's 12 V battery is getting weak; waking it again only makes it worse. */
     const val LOW_VOLTS = 12.0
     const val LOW_PERCENT = 40.0
+    const val LEVEL_ABOVE = 16.0
 
     private const val PREFS = "lf_battery12"
     @Volatile private var last: Double? = null
@@ -30,15 +31,21 @@ object Battery12 {
     }
 
     /**
+     * A 12 V battery never reads above about 15 V, even while the car charges it, so anything higher is a level (%).
+     * Some cars send a low level such as 25, which is not volts either.
+     */
+    fun isLevel(v: Double): Boolean = v > LEVEL_ABOVE
+
+    /**
      * The reading as a level in %: as is when the car sends a level, else from the volts of a resting lead-acid
      * battery (11.8 V empty, 12.6 V full; more while the car runs and charges it counts as full).
      */
-    fun percent(v: Double): Int = if (v > 30) v.roundToInt().coerceIn(0, 100) else (((v - 11.8) / 0.8) * 100).roundToInt().coerceIn(0, 100)
+    fun percent(v: Double): Int = if (isLevel(v)) v.roundToInt().coerceIn(0, 100) else (((v - 11.8) / 0.8) * 100).roundToInt().coerceIn(0, 100)
 
-    fun label(v: Double): String = if (v > 30) "${v.roundToInt()} %" else String.format(Locale.US, "%.1f V", v)
+    fun label(v: Double): String = if (isLevel(v)) "${v.roundToInt()} %" else String.format(Locale.US, "%.1f V", v)
 
     /** Values under 5 V (or 0 %) are "no reading" on some cars, not a flat battery. */
-    fun isLow(v: Double): Boolean = if (v > 30) v < LOW_PERCENT else v >= 5 && v < LOW_VOLTS
+    fun isLow(v: Double): Boolean = if (isLevel(v)) v < LOW_PERCENT else v >= 5 && v < LOW_VOLTS
 
     /** Remembers the newest reading, also across restarts (the background wake-up starts without a status). */
     fun note(ctx: Context, raw: JSONObject) {

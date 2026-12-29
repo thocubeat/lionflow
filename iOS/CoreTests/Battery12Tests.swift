@@ -5,6 +5,9 @@ final class Battery12Tests: XCTestCase {
     func testLabels() {
         XCTAssertEqual(Battery12.label(12.6), "12.6 V")
         XCTAssertEqual(Battery12.label(82.5), "83 %")
+        XCTAssertEqual(Battery12.label(25), "25 %") // a low level, not 25 V
+        XCTAssertEqual(Battery12.percent(25), 25)
+        XCTAssertEqual(Battery12.label(14.4), "14.4 V")
     }
 
     func testLowThresholds() {
@@ -13,6 +16,7 @@ final class Battery12Tests: XCTestCase {
         XCTAssertTrue(Battery12.isLow(11.9))
         XCTAssertFalse(Battery12.isLow(0)) // no reading, not a flat battery
         XCTAssertTrue(Battery12.isLow(35))
+        XCTAssertTrue(Battery12.isLow(25))
         XCTAssertFalse(Battery12.isLow(80))
     }
 
