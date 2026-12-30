@@ -37,6 +37,29 @@ internal object TurnArt {
         }
     }
 
+    /** Drawn straight onto [c], sharp at any size. */
+    fun paint(c: Canvas, s: NavStep, x: Float, y: Float, size: Float, color: Int) {
+        c.save(); c.translate(x, y)
+        draw(c, size, s.turn, if (s.turn == Turn.ROUNDABOUT) (s.exitAngle / 15) * 15 else 0, s.roundaboutExit, s.clockwise, color)
+        c.restore()
+    }
+
+    /** The lanes side by side in a box of this size, drawn straight onto [c]. */
+    fun paintLanes(c: Canvas, l: List<NavLane>, x: Float, y: Float, width: Float, height: Float, color: Int) {
+        if (l.isEmpty()) return
+        val each = minOf(height * 1.05f, width / l.size); val s = minOf(height, each)
+        l.forEachIndexed { i, lane ->
+            c.save(); c.translate(x + each * i + (each - s) / 2f, y + (height - s) / 2f); arrows(c, s, lane, color); c.restore()
+            if (i > 0) c.drawLine(x + each * i, y + height * 0.16f, x + each * i, y + height * 0.84f, line((color and 0x00FFFFFF) or 0x40000000, s * 0.025f))
+        }
+    }
+
+    private fun arrows(c: Canvas, s: Float, lane: NavLane, color: Int) {
+        // First what else the lane allows, faintly; then the way to take in it.
+        for (way in LaneWay.ALL) if (lane.ways and way != 0 && lane.take and way == 0) laneArrow(c, s, way, faint(color))
+        for (way in LaneWay.ALL) if (lane.take and way != 0) laneArrow(c, s, way, color)
+    }
+
     private fun faint(color: Int) = (color and 0x00FFFFFF) or 0x66000000
 
     private fun line(color: Int, w: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -134,9 +157,7 @@ internal object TurnArt {
         val white = 0xFFFFFFFF.toInt()
         l.forEachIndexed { i, lane ->
             c.save(); c.translate(each * i + (each - h) / 2f, 0f)
-            // First what else the lane allows, faintly; then the way to take in it.
-            for (way in LaneWay.ALL) if (lane.ways and way != 0 && lane.take and way == 0) laneArrow(c, h.toFloat(), way, faint(white))
-            for (way in LaneWay.ALL) if (lane.take and way != 0) laneArrow(c, h.toFloat(), way, white)
+            arrows(c, h.toFloat(), lane, white)
             c.restore()
             if (i > 0) c.drawLine(each * i, h * 0.12f, each * i, h * 0.88f, line(0x55FFFFFF, 2f))
         }

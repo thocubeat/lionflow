@@ -37,21 +37,24 @@ class DrivePower {
         drag = if (mass > 1900) 0.80 else 0.66
     }
 
-    /** The end of the scale on each side, in kW: about what the motor of a car this heavy gives, and takes back. */
+    /** The most in each direction, in kW: about what the motor of a car this heavy gives, and takes back. */
     val top: Double get() = mass * 0.068
     val bottom: Double get() = mass * 0.036
 
     /** The made-up speed of a test drive, which goes before the real one of the parked car. */
     @Synchronized fun pretend(v: Double, t: Long) {
-        if (t - pretendAt > 2_000) speeds.clear()
+        if (t - pretendAt > 2_000) { speeds.clear(); forget() }
         pretendAt = t; fromCar = false; add(v, t)
     }
     private var pretendAt = -10_000L
 
+    /** Back on the real road: what the test drive used isn't part of it. */
+    private fun real() { if (pretendAt > -10_000L) { pretendAt = -10_000L; speeds.clear(); forget() } }
+
     /** The speed the car tells (m/s), at [t] in ms. */
     @Synchronized fun carSpeed(v: Double, t: Long) {
         if (t - pretendAt < 2_000) return
-        carRaw = v; carAt = t
+        real(); carRaw = v; carAt = t
         if (!fromCar) { fromCar = true; speeds.clear() }
         add(v * (ratio ?: 1.0), t)
     }
@@ -59,6 +62,7 @@ class DrivePower {
     /** The phone's position: its speed (m/s) and height above the sea (m), when it has them. */
     @Synchronized fun gps(v: Double?, height: Double?, t: Long) {
         if (t - pretendAt < 2_000) return
+        real()
         if (v != null) {
             // Which speed is right shows best when both are well over walking pace and the car doesn't change its speed much.
             if (fromCar && t - carAt < 1_500 && carRaw > 6 && v > 6 && abs(accel(t)) < 0.6) {
@@ -80,13 +84,14 @@ class DrivePower {
     }
 
     private fun add(v: Double, t: Long) {
-        val last = speeds.lastOrNull()
+        val last = speeds.lastOrNull(); var dt = 0.0
         if (last != null) {
             if (t - last.t < 40) return
-            if (t - last.t > 6_000) { speeds.clear(); heights.clear() } else along += (v + last.v) / 2 * (t - last.t) / 1000.0
+            if (t - last.t > 6_000) { speeds.clear(); heights.clear() } else { dt = (t - last.t) / 1000.0; along += (v + last.v) / 2 * dt }
         }
         speeds.addLast(Sample(t, max(0.0, v)))
         while (speeds.size > 60 || t - speeds.first().t > 4_000) speeds.removeFirst()
+        if (dt > 0) mark(last!!.v, max(0.0, v), dt) else { ran = 0.0; took = 0.0; work = 0.0 }
     }
 
     private fun add(h: Double, keep: Double) {
@@ -146,15 +151,42 @@ class DrivePower {
         return kw.coerceIn(-bottom, top)
     }
 
-    /** Where [kw] is on the gauge: −1 to 0 = charge, 0 to 1 = eco, 1 to 2 = power. */
-    fun place(kw: Double): Double {
-        val eco = top * ECO
-        return if (kw < 0) -min(1.0, kw / -bottom) else if (kw < eco) kw / eco else 1 + min(1.0, (kw - eco) / (top - eco))
+    // ---------------- the average over the last kilometre or mile ----------------
+
+    /** What has been used (kWs) and how long the car has been moving (s), at each place along the way. */
+    private class Mark(val along: Double, val used: Double, val sec: Double)
+    private val marks = ArrayDeque<Mark>()
+    private var used = 0.0; private var moving = 0.0
+
+    /** The stretch being driven now, some 25 metres at a time: the speed it began with, its length, the time and the work (J). */
+    private var beganV = 0.0; private var ran = 0.0; private var took = 0.0; private var work = 0.0
+
+    /**
+     * Counts what a stretch takes from the speed at its two ends, not from how hard the car speeds up at each moment: a
+     * speed that comes in steps would otherwise look like much speeding up and braking, which costs.
+     */
+    private fun mark(was: Double, v: Double, dt: Double) {
+        if (was < 0.4 && v < 0.4) { beganV = v; ran = 0.0; took = 0.0; work = 0.0; return }
+        if (took == 0.0) beganV = was
+        val m = (was + v) / 2 * dt
+        ran += m; took += dt; work += m * (mass * G * grade() + mass * G * 0.010 + 0.5 * 1.25 * drag * v * v)
+        if (ran < 25.0 && v >= 0.4) return
+        val wheels = work + 0.5 * mass * 1.05 * (v * v - beganV * beganV)
+        used += (if (wheels > 0) wheels / 0.88 else wheels * 0.75) / 1000.0; moving += took
+        beganV = v; ran = 0.0; took = 0.0; work = 0.0
+        marks.addLast(Mark(along, used, moving))
+        while (marks.size > 2 && along - marks[1].along > 1_700.0) marks.removeFirst()
     }
 
-    companion object {
-        private const val G = 9.81
-        /** The share of the scale that counts as gentle driving. */
-        const val ECO = 0.32
+    private fun forget() { marks.clear(); beganV = 0.0; ran = 0.0; took = 0.0; work = 0.0 }
+
+    /** The average power in kW over the last [metres] driven (under 0: more came back than was used). Null until the car has driven a little. */
+    @Synchronized fun average(metres: Double): Double? {
+        val last = marks.lastOrNull() ?: return null
+        val from = marks.lastOrNull { last.along - it.along >= metres } ?: marks.first()
+        if (last.along - from.along < 150.0 || last.sec - from.sec < 1.0) return null
+        return (last.used - from.used) / (last.sec - from.sec)
     }
+
+    private companion object { const val G = 9.81 }
 }

@@ -121,10 +121,11 @@ class CarRealScreensTest {
         FileOutputStream(File(out, "real-$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    /** The gauges behind the steering wheel: pulling away, driving and slowing down, with the needle following. */
-    @Test fun theGaugesOnTheDriversDisplay() {
+    /** Behind the steering wheel: the range from the own driving, and the average power once the car has driven a little. */
+    @Test fun theDriversDisplay() {
         val app = RuntimeEnvironment.getApplication() as CarApp
         app.settings.update { it.copy(clusterBattery = true) }
+        RoadHere.tiles = { _, _, _ -> null }
         val ctx = TestCarContext.createCarContext(app)
         val screen = ClusterScreen(ctx)
         CarTestKit.onShow(ctx)
@@ -143,12 +144,13 @@ class CarRealScreensTest {
             screen.paint(Canvas(bmp), w, h, 160)
             FileOutputStream(File(out, "real-cluster-$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        drive(6.0, "eco") { 60 / 3.6 }
-        assertTrue("steady driving is eco: ${screen.shown}", screen.shown in 0.02..0.6)
-        drive(3.0, "power") { 60 / 3.6 + 2.2 * it }
-        assertTrue("speeding up is power: ${screen.shown}", screen.shown > 1.0)
-        drive(3.0, "charge") { 23.2 - 1.6 * it }
-        assertTrue("slowing down charges: ${screen.shown}", screen.shown < -0.2)
+        fun shown() = screen.model(now())
+        drive(3.0, "start") { 60 / 3.6 }
+        assertEquals("nothing to say after fifty metres", null, shown().kw)
+        assertTrue("the range shows: ${shown().range}", shown().range!!.any { it.isDigit() })
+        drive(70.0, "steady") { 60 / 3.6 }
+        assertTrue("steady driving takes a little: ${shown().kw}", shown().kw!!.toInt() in 4..12)
+        assertEquals("no route, no turn", null, shown().turn)
         assertEquals(emptyList<String>(), app.remote.log.filter { it.contains("driver display: drawing") || it.contains("Exception") })
     }
 

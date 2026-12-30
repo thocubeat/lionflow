@@ -20,6 +20,7 @@ import no.lionflow.app.car.ui.Kit
 import no.lionflow.app.car.ui.ListModel
 import no.lionflow.app.car.ui.ListPaint
 import no.lionflow.app.car.ui.Palette
+import no.lionflow.app.car.ui.RoadSign
 import no.lionflow.app.car.ui.Stage
 import no.lionflow.app.car.ui.Tone
 import no.lionflow.app.car.ui.MapView
@@ -309,13 +310,27 @@ class CarPreviewTest {
             no.lionflow.app.car.ui.ClusterPaint.draw(c, Kit(Palette.DARK, Stage(w, h, 160, null, null, 0, 0), icons), area, m)
             FileOutputStream(File(out, "cluster-$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        fun model(place: Float?, kw: String?, pct: Double = 76.0, charging: Boolean = false, regen: Boolean = true) =
-            no.lionflow.app.car.ui.ClusterModel(place, kw, "264", "km", "Din kjøring", pct, charging, "19:00", "19:07 · 2 km", regen)
-        val one = RectF(0f, 0f, 640f, 500f); val two = RectF(0f, 0f, 1200f, 460f)
-        shot("charge", 640, 500, one, model(-0.55f, "38")); shot("eco", 640, 500, one, model(0.45f, "14"))
-        shot("power-low", 640, 500, one, model(1.5f, "92", 14.0)); shot("unknown", 640, 500, one, model(null, null))
-        shot("wide-charge", 1200, 460, two, model(-0.35f, "24")); shot("wide-power", 1200, 460, two, model(1.35f, "78"))
-        shot("wide-petrol", 1200, 460, two, model(0.3f, "9", 55.0, regen = false)); shot("tall", 300, 500, RectF(0f, 0f, 300f, 500f), model(0.2f, "6"))
+        fun step(t: no.lionflow.app.nav.Turn, exit: Int = 0, angle: Int = 0, lanes: List<no.lionflow.app.nav.NavLane> = emptyList()) = no.lionflow.app.nav.NavStep(t, 0, 0.0, 0, "", "", "", "", roundaboutExit = exit, exitAngle = angle, lanes = lanes)
+        fun turn(s: no.lionflow.app.nav.NavStep, d: String, u: String, near: Float, to: String, toward: String = "") = no.lionflow.app.car.ui.ClusterModel.Turning(d, u, near, RoadSign.of(to), toward,
+            { c, x, y, size, color -> TurnArt.paint(c, s, x, y, size, color) }, s.lanes.takeIf { it.isNotEmpty() }?.let { l -> { c, x, y, w, h, color -> TurnArt.paintLanes(c, l, x, y, w, h, color) } })
+        fun model(road: String?, t: no.lionflow.app.car.ui.ClusterModel.Turning? = null, kw: String? = "14", cross: no.lionflow.app.car.ui.ClusterModel.Crossing? = null, range: String? = "264") =
+            no.lionflow.app.car.ui.ClusterModel(range, "km", "Din kjøring", kw, "Snitt siste km", road?.let { RoadSign.of(it) }, t, cross)
+        val w3 = no.lionflow.app.nav.LaneWay; val lanes = listOf(no.lionflow.app.nav.NavLane(w3.LEFT, 0), no.lionflow.app.nav.NavLane(w3.THROUGH, 0), no.lionflow.app.nav.NavLane(w3.THROUGH or w3.RIGHT, w3.RIGHT))
+        val right = turn(step(no.lionflow.app.nav.Turn.RIGHT), "350", "m", 0.65f, "Fv 757 / Strindfjordvegen", "Steinkjer")
+        val lane = turn(step(no.lionflow.app.nav.Turn.RIGHT, lanes = lanes), "200", "m", 0.8f, "Dronning Eufemias gate")
+        val round = turn(step(no.lionflow.app.nav.Turn.ROUNDABOUT, 3, 270), "1,2", "km", 0f, "E 6", "Trondheim")
+        val exit = turn(step(no.lionflow.app.nav.Turn.EXIT_RIGHT), "12", "km", 0f, "E 6 / Rv 3 / Østerdalsveien", "23 · Hamar / Elverum")
+        val end = turn(step(no.lionflow.app.nav.Turn.DESTINATION_RIGHT), "50", "m", 0.95f, "Bertel O. Steen Verdal")
+        val cross = no.lionflow.app.car.ui.ClusterModel.Crossing("Neste kryss", "350 m", RoadSign.of("Fv 757 / Strindfjordvegen"))
+        // The free part of a real car's display (the middle 540 x 480), a wide one, a tall one, and a small one.
+        for ((n, w, h) in listOf(Triple("car", 540, 480), Triple("wide", 1200, 460), Triple("tall", 300, 500), Triple("small", 400, 300))) {
+            val a = RectF(0f, 0f, w.toFloat(), h.toFloat())
+            shot("$n-turn", w, h, a, model("E 6 / Innherredsvegen", right)); shot("$n-lanes", w, h, a, model("Storgata", lane, "+3"))
+            shot("$n-round", w, h, a, model("Fv 6890", round, "8")); shot("$n-exit", w, h, a, model("E 6", exit, "104", range = "1 264")); shot("$n-end", w, h, a, model("Skolegata", end))
+            shot("$n-road", w, h, a, model("Fv 757 / Strindfjordvegen", cross = cross)); shot("$n-name", w, h, a, model("Dronning Eufemias gate", kw = null)); shot("$n-number", w, h, a, model("E 6")); shot("$n-nothing", w, h, a, model(null, kw = null, range = null))
+        }
+        assertEquals("E 6|Innherredsvegen", RoadSign.of("E 6 / Innherredsvegen").toString()); assertEquals("A1(M) M25|", RoadSign.of("A1(M);M25").toString()); assertEquals("|17. mai-gata", RoadSign.of("17. mai-gata").toString())
+        assertEquals("Fv. 757|", RoadSign.of("Fv. 757").toString()); assertEquals("|Rue 1er Mai", RoadSign.of("Rue 1er Mai").toString()); assertEquals("757|Kirkegata", RoadSign.of("757", "Kirkegata").toString())
     }
 
     /** For Google Play: a few screens in English, 16:9 and sharp, and what lies over the 3D world (on nothing). */

@@ -8,6 +8,8 @@ import no.lionflow.app.world.Gl
 import no.lionflow.app.world.Lanes
 import no.lionflow.app.world.Merc
 import no.lionflow.app.world.Mvt
+import no.lionflow.app.world.RoadName
+import no.lionflow.app.world.RoadNames
 import no.lionflow.app.world.Source
 import no.lionflow.app.world.TileBuild
 import no.lionflow.app.world.World
@@ -325,5 +327,34 @@ class WorldTest {
         val l = World.Line(doubleArrayOf(lat, lat, lat + 0.01), doubleArrayOf(lon, lon + 0.01, lon + 0.01), doubleArrayOf(0.0, 491.0, 1604.0))
         val a = l.soft(491.0); val s = Merc.span(Merc.y(lat)); assertTrue("round the corner in a curve", hypot(a[0] - Merc.x(lon + 0.01), a[1] - Merc.y(lat)) * s in 0.5..5.0)
         assertEquals(90.0, Math.toDegrees(l.way(100.0, 200.0)!!), 0.1); assertEquals(0.0, Math.toDegrees(l.way(800.0, 900.0)!!), 0.1)
+    }
+
+    // ---------------- the names of the roads ----------------
+
+    /** A tile at the equator is 2446 m wide at level 14, so 1 of 4096 is 0.6 m. */
+    private fun names(vararg roads: Triple<String, List<Pair<Int, Int>>, Map<String, Any>>) = Mvt.read(Out().bytes(3, layer("transportation_name", roads.map { (n, p, t) ->
+        Triple(2, p, buildMap { put("class", "secondary"); if (n.any { it.isDigit() }) put("ref", n) else put("name", n); putAll(t) }) })).done(), setOf("transportation_name"))
+    private fun place(x: Int, y: Int) = Merc.lat((8192 + y / 4096.0) / 16384) to Merc.lon((8192 + x / 4096.0) / 16384)
+
+    @Test fun whatTheRoadIsCalledAndWhichOneCrossesItNext() {
+        val main = Triple("Storgata", listOf(0 to 2000, 2000 to 2000, 3000 to 2100), mapOf<String, Any>("ref" to "Fv 757"))
+        val further = Triple("Storgata", listOf(3000 to 2100, 4160 to 2100), mapOf<String, Any>())
+        val r = RoadNames(listOf(Triple(names(main, further,
+            Triple("Over", listOf(1200 to 1000, 1200 to 3000), mapOf("brunnel" to "bridge")),
+            Triple("Skolegata", listOf(1500 to 2003, 1500 to 3000), mapOf("class" to "minor")),
+            Triple("Stien", listOf(1300 to 1000, 1300 to 3000), mapOf("class" to "path")),
+            Triple("Rv 3", listOf(3500 to 1000, 3500 to 3000), mapOf())), 8192, 8192)), 14, 0.0)
+        fun at(x: Int, y: Int, heading: Double?) = place(x, y).let { (la, lo) -> r.at(la, lo, heading) }
+        val m = 40_075_016.7 / 16384 / 4096
+        val east = at(1000, 2005, 90.0)!!
+        assertEquals(RoadName("Storgata", "Fv 757"), east.road)
+        // The bridge over the road and the path are no junctions; the road that ends at it is.
+        r.next(east)!!.let { assertEquals("Skolegata", it.road.name); assertEquals(500 * m, it.metres, 5.0) }
+        assertEquals("nothing the other way", null, r.next(at(1000, 2005, 270.0)!!))
+        // Past it the road goes on as another line, up to the next one.
+        r.next(at(1540, 2000, 90.0)!!)!!.let { assertEquals("Rv 3", it.road.ref); assertEquals(1965 * m, it.metres, 12.0) }
+        // In a junction the way the car goes decides.
+        assertEquals("Skolegata", at(1500, 2008, 180.0)!!.road.name); assertEquals("Storgata", at(1500, 2008, 92.0)!!.road.name)
+        assertEquals("a car park", null, at(500, 500, 0.0)); assertEquals("standing still: no way to look", null, r.next(at(1000, 2000, null)!!))
     }
 }

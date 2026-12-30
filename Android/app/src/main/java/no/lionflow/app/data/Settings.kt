@@ -67,7 +67,7 @@ data class AppSettings(
     val carActions: Boolean = true,     // remote actions from Android Auto
     val carVideo: Boolean = true,       // YouTube in Android Auto, only while parked
     val carVideoSync: Boolean = true,   // hold the picture back ~0.4 s so it lines up with the car's delayed audio
-    val clusterBattery: Boolean = false, // the driver's display shows the battery instead of the map
+    val clusterBattery: Boolean = false, // the driver's display shows the next turn, the road and the range instead of the map
     val mapCar: String = "suv",         // the car on the 3D map: small, estate, suv or pickup
     val mapCarPaint: String = "white",  // and its colour (see NavWorld.PAINTS)
     val mapPlain: Boolean = false,      // houses on the 3D map as plain grey blocks
