@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBars
@@ -59,6 +60,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
@@ -218,7 +220,7 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                     held = no.lionflow.app.plan.Place("", "", pt.latitude, pt.longitude)
                     selected = null; selPlan = null; showSaved = false
                     // The cards cover the bottom of the map: a pin down there is brought up into view.
-                    if (m.projection.toScreenLocation(pt).y > mapView.height * (if (p.open) 0.38f else 0.68f)) m.animateCamera(CameraUpdateFactory.newLatLng(pt), 400)
+                    if (m.projection.toScreenLocation(pt).y > mapView.height * 0.66f) m.animateCamera(CameraUpdateFactory.newLatLng(pt), 400)
                     true
                 }
                 m.addOnMapClickListener { pt ->
@@ -292,22 +294,48 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
     }
     LaunchedEffect(planning) { if (!planning) selPlan = null }
 
+    /** The map's own choices (type of map, 2D or 3D), opened from their button. */
+    var showType by remember { mutableStateOf(false) }
+    /** The battery numbers and stays of the trip, on a sheet of their own. */
+    var showOptions by remember { mutableStateOf(false) }
+    fun planTo(place: no.lionflow.app.plan.Place) {
+        held = null; selected = null; showSaved = false
+        if (ui.trips.isEmpty() && !ui.tripsLoading) vm.loadTrips()
+        p.driveTo(if (place.name.isBlank()) place.copy(name = String.format(java.util.Locale.US, "%.5f, %.5f", place.lat, place.lon)) else place)
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Big screens: the planner sits beside the map. Phones: a full-screen form, then a sheet over the map.
+        // Big screens: the planner sits beside the map. Phones: the search fills the screen, and a trip lies over the
+        // map: its addresses on top, the plan on a sheet at the bottom.
         val wide = maxWidth >= 720.dp
         val fullH = maxHeight
-        val showForm = p.open && !wide && (p.editing || p.plan == null)
-        val showSheet = p.open && !wide && !showForm
+        val searching = p.open && p.field >= 0
+        val showSearch = searching && !wide
+        val tripOnMap = p.open && !wide && !searching
+        /** How much of the map the things on top and at the bottom of it cover. */
+        var headH by remember { mutableStateOf(0.dp) }
+        var footH by remember { mutableStateOf(0.dp) }
+        /** The plan's sheet: 0 = only what the trip comes to, 1 = half the screen, 2 = nearly all of it. */
+        var level by remember { mutableStateOf(1) }
         fun showOnMap(la: Double, lo: Double) { map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(la, lo), 13.5), 700) }
 
-        BackHandler(enabled = held != null && !showForm) { held = null }
-        BackHandler(enabled = p.open && (held == null || showForm)) { if (!wide && p.editing && p.plan != null) p.editing = false else p.close() }
+        BackHandler(enabled = p.open || held != null || selected != null || showSaved) {
+            when {
+                searching -> p.leaveSearch()
+                held != null -> held = null
+                selPlan != null -> selPlan = null
+                p.open -> p.close()
+                selected != null -> selected = null
+                else -> showSaved = false
+            }
+        }
 
         // Show the whole route when a new one arrives.
         LaunchedEffect(p.route, map, wide) {
             val r = p.route ?: return@LaunchedEffect
             val m = map ?: return@LaunchedEffect
             if (r.size < 2) return@LaunchedEffect
+            level = 1
             val b = LatLngBounds.Builder()
             val step = maxOf(1, r.size / 300)
             var i = 0
@@ -315,7 +343,7 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
             b.include(LatLng(r.lat[r.size - 1], r.lon[r.size - 1]))
             fun px(dp: androidx.compose.ui.unit.Dp) = with(density) { dp.toPx() }.toInt()
             try {
-                m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), px(if (wide) 430.dp else 40.dp), px(110.dp), px(76.dp), px(if (wide) 48.dp else fullH * 0.6f)), 900)
+                m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), px(if (wide) 430.dp else 36.dp), px(if (wide) 110.dp else headH + 28.dp), px(72.dp), px(if (wide) 48.dp else fullH * 0.5f + 20.dp)), 900)
             } catch (_: Exception) {
                 try { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), px(40.dp)), 900) } catch (_: Exception) { }
             }
@@ -323,236 +351,245 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
 
         AndroidView({ mapView }, Modifier.fillMaxSize())
 
-        // Top: trip search and filters, or the trip being planned
-        if (!p.open) {
-            Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // ---- On top: the search and the filters, or the trip's addresses and choices
+        if (!p.open || tripOnMap) Column(
+            Modifier.fillMaxWidth().onGloballyPositioned { headH = with(density) { it.size.height.toDp() } }.windowInsetsPadding(WindowInsets.statusBars).padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (tripOnMap) {
+                TripStops(p, ui, Modifier.padding(horizontal = 12.dp).widthIn(max = 560.dp)) { p.close() }
+                TripChoices(p, { showOptions = true }, PaddingValues(horizontal = 12.dp, vertical = 2.dp))
+            } else {
                 if (electric) Row(
-                    Modifier.widthIn(max = 420.dp).fillMaxWidth().heightIn(min = 48.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(c.card).border(1.dp, c.line, CircleShape)
+                    Modifier.padding(horizontal = 12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 54.dp).shadow(8.dp, CircleShape).clip(CircleShape).background(c.card).border(1.dp, c.line, CircleShape)
                         .clickable(role = Role.Button) {
-                            p.open = true; p.editing = true; selected = null; held = null; showSaved = false
+                            selected = null; held = null; showSaved = false; showType = false
+                            p.begin()
                             if (ui.trips.isEmpty() && !ui.tripsLoading) vm.loadTrips()
-                        }.padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        }.semantics { contentDescription = no.lionflow.app.ui.l10n.L10n.tr("Plan a trip: where to?") }.padding(start = 18.dp, end = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    LfIcon(LfIcons.Search, c.muted, 18.dp)
-                    Text("Plan a trip: where to?", style = Type.body, color = c.muted, modifier = Modifier.weight(1f), maxLines = 1)
-                    LfIcon(LfIcons.Route, c.accentInk, 18.dp)
+                    LfIcon(LfIcons.Search, c.text2, 20.dp)
+                    Text("Where to?", style = Type.body.copy(fontSize = 16.sp), color = c.muted, modifier = Modifier.weight(1f), maxLines = 1)
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) { LfIcon(LfIcons.Route, c.onAccent, 18.dp) }
                 }
-                // Room on the right for the map buttons; the chips scroll sideways on a narrow phone.
-                Row(Modifier.padding(end = 56.dp).horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip("All", filter == "all") { filter = "all" }
-                    FilterChip("Fast 50 kW+", filter == "fast") { filter = "fast" }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(no.lionflow.app.ui.l10n.L10n.tr("All"), filter == "all") { filter = "all" }
+                    FilterChip(no.lionflow.app.ui.l10n.L10n.tr("Fast 50 kW+"), filter == "fast", LfIcons.Bolt) { filter = "fast" }
                     val n = p.savedTrips.count { it.setup != null }
-                    if (electric && n > 0) Row(
-                        Modifier.heightIn(min = 38.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(if (showSaved) c.text else c.card)
-                            .border(1.dp, if (showSaved) c.text else c.line, CircleShape).clickable(role = Role.Button) { showSaved = !showSaved; selected = null; held = null }.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        LfIcon(LfIcons.Route, if (showSaved) c.card else c.accentInk, 16.dp)
-                        androidx.compose.material3.Text(no.lionflow.app.ui.l10n.L10n.tr("Saved trips") + " · $n", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = if (showSaved) c.card else c.text, maxLines = 1)
-                    }
+                    if (electric && n > 0) FilterChip(no.lionflow.app.ui.l10n.L10n.tr("Saved trips") + " · $n", showSaved, LfIcons.Route) { showSaved = !showSaved; selected = null; held = null }
                 }
                 // The saved trips, right on the map: tap one and its route and stops are shown.
                 if (showSaved && electric) Column(
-                    Modifier.padding(end = 56.dp).widthIn(max = 420.dp).fillMaxWidth().heightIn(max = 320.dp).shadow(8.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(c.card)
-                        .border(1.dp, c.line, RoundedCornerShape(20.dp)).blockTouches().verticalScroll(rememberScrollState()).padding(8.dp),
+                    Modifier.padding(start = 12.dp, end = 72.dp).widthIn(max = 420.dp).fillMaxWidth().heightIn(max = 320.dp).shadow(8.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(c.card)
+                        .border(1.dp, c.line, RoundedCornerShape(24.dp)).blockTouches().verticalScroll(rememberScrollState()).padding(8.dp),
                 ) {
-                    SavedTrips(p, s, title = false) { t -> showSaved = false; selected = null; held = null; p.open = true; p.editing = false; p.openTrip(t) }
+                    SavedTrips(p, s, title = false) { t -> showSaved = false; selected = null; held = null; p.open = true; p.openTrip(t) }
                 }
                 ui.chargerError?.let {
-                    Text(it, style = Type.small, color = c.text, maxLines = 2, modifier = Modifier.padding(end = 64.dp).clip(RoundedCornerShape(12.dp)).background(c.card).padding(horizontal = 12.dp, vertical = 8.dp)
-                        .clickable { vm.loadChargers() })
+                    Text(it, style = Type.small, color = c.text, maxLines = 2, modifier = Modifier.padding(start = 12.dp, end = 72.dp).clip(RoundedCornerShape(14.dp)).background(c.card).clickable { vm.loadChargers() }.padding(horizontal = 14.dp, vertical = 9.dp))
                 }
             }
-        } else if (showSheet) {
-            Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(12.dp).heightIn(min = 48.dp).shadow(6.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
-                    .background(c.card).border(1.dp, c.line, RoundedCornerShape(18.dp)).clickable(role = Role.Button) { p.editing = true }.padding(start = 14.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        }
+
+        // ---- At the bottom: the place or charger that was tapped, the plan's sheet, or the car and the latest places
+        val planPick = selPlan?.let { id -> p.chargers.firstOrNull { it.id == id } }
+        val h = held
+        val card = RoundedCornerShape(26.dp)
+        val atBottom = (if (p.open && wide) Modifier.align(Alignment.BottomCenter).padding(start = 416.dp, end = 12.dp, bottom = 12.dp) else Modifier.align(Alignment.BottomCenter).padding(12.dp)).widthIn(max = 520.dp).fillMaxWidth()
+        val sheetShows = tripOnMap && h == null && planPick == null && p.plan != null
+        if (!showSearch) when {
+            // A place held on the map while a trip is on show: make it a stop on the way.
+            p.open && h != null -> PlaceCard(
+                p, h, atBottom.onGloballyPositioned { footH = with(density) { it.size.height.toDp() } }.shadow(12.dp, card).clip(card).background(c.card).border(1.dp, c.line, card).blockTouches().padding(16.dp),
+                onNavigate = { platform.openUrl(String.format(java.util.Locale.US, "google.navigation:q=%.6f,%.6f", h.lat, h.lon)) },
+                onPlan = null,
+                onAddStop = if (planning && p.canAddStop) ({
+                    held = null
+                    p.addVia(if (h.name.isBlank()) h.copy(name = String.format(java.util.Locale.US, "%.5f, %.5f", h.lat, h.lon)) else h)
+                }) else null,
+                onClose = { held = null },
+            )
+            // A charger along the route that was tapped on the map.
+            p.open && planPick != null -> PlanChargerCard(
+                planPick, p.plan?.stops?.any { it.charger.id == planPick.id } == true, s, atBottom.onGloballyPositioned { footH = with(density) { it.size.height.toDp() } }.shadow(12.dp, card),
+                onAdd = { p.addStop(planPick.id); selPlan = null }, onRemove = { p.removeStop(planPick.id); selPlan = null }, onClose = { selPlan = null },
+            )
+            sheetShows -> PlanSheet(p, s, Modifier.align(Alignment.BottomCenter), level, { level = it }, fullH, { showOptions = true }) { la, lo -> level = 0; showOnMap(la, lo) }
+            tripOnMap -> PlanWaiting(p, atBottom.onGloballyPositioned { footH = with(density) { it.size.height.toDp() } }.shadow(12.dp, card).clip(card).background(c.card).border(1.dp, c.line, card).blockTouches().padding(18.dp))
+            !p.open -> Column(
+                atBottom.onGloballyPositioned { footH = with(density) { it.size.height.toDp() } }.shadow(12.dp, card).clip(card).background(c.card).border(1.dp, c.line, card).blockTouches().padding(vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                LfIcon(LfIcons.Route, c.accentInk, 18.dp)
-                androidx.compose.material3.Text(
-                    if (p.planRound) listOfNotNull(p.planFrom?.let { placeName(it) }, p.planVias.lastOrNull()?.let { placeName(it) }).joinToString(" ⇄ ")
-                    else listOfNotNull(p.planFrom?.let { placeName(it) }, p.planTo?.let { placeName(it) }).joinToString(" → "),
-                    modifier = Modifier.weight(1f), style = Type.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                LfIcon(LfIcons.Close, c.muted, 20.dp, "Close the trip", Modifier.clip(CircleShape).clickable { p.close() }.padding(8.dp))
-            }
-        }
-
-        // Right: controls
-        if (!showForm) Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).padding(top = 64.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.shadow(6.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(16.dp))) {
-                MapButton("2D", !is3d) { is3d = false }
-                Box(Modifier.width(48.dp).height(1.dp).background(c.line))
-                MapButton("3D", is3d) { is3d = true }
-                Box(Modifier.width(48.dp).height(1.dp).background(c.line))
-                IconMapButton(if (satellite) LfIcons.Map else LfIcons.Globe, if (satellite) "Map" else "Satellite") {
-                    satellite = !satellite; no.lionflow.app.car.CarMap.setSatellite(ctx, satellite)
-                }
-            }
-            Column(Modifier.shadow(6.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(16.dp))) {
-                IconMapButton(LfIcons.Plus, "Zoom in") { map?.animateCamera(CameraUpdateFactory.zoomIn()) }
-                Box(Modifier.width(48.dp).height(1.dp).background(c.line))
-                IconMapButton(LfIcons.Minus, "Zoom out") { map?.animateCamera(CameraUpdateFactory.zoomOut()) }
-            }
-            Box(
-                Modifier.size(48.dp).shadow(6.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(c.card)
-                    .clickable(role = Role.Button) { map?.animateCamera(CameraUpdateFactory.bearingTo(0.0)) }
-                    .semantics { contentDescription = "Reset rotation to north" },
-                contentAlignment = Alignment.Center,
-            ) { CompassNeedle(bearing) }
-            Box(
-                Modifier.size(48.dp).shadow(6.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(c.card)
-                    .clickable(role = Role.Button) {
-                        vm.loadLocationAndWeather()
-                        val t = ui.myLat?.let { LatLng(it, ui.myLon ?: 0.0) } ?: ui.status?.lat?.let { LatLng(it, ui.status?.lon ?: 0.0) }
-                        if (t != null) map?.animateCamera(CameraUpdateFactory.newLatLngZoom(t, 14.0)) else platform.requestLocation()
-                    }
-                    .semantics { contentDescription = "Show my location" },
-                contentAlignment = Alignment.Center,
-            ) { LfIcon(LfIcons.Locate, Color(0xFF3D7BE0), 20.dp) }
-        }
-
-        // Bottom card (not planning): the tapped charger, or the car
-        if (!p.open) Column(
-            Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp).fillMaxWidth().padding(12.dp)
-                .shadow(10.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(24.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            val sel = selected
-            val h = held
-            if (h != null) {
-                PlaceCard(
-                    p, h, Modifier.fillMaxWidth(),
+                val sel = selected
+                if (h != null) PlaceCard(
+                    p, h, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     onNavigate = { platform.openUrl(String.format(java.util.Locale.US, "google.navigation:q=%.6f,%.6f", h.lat, h.lon)) },
                     // The trip planner is for fully electric cars.
-                    onPlan = if (electric) ({
-                        held = null
-                        if (ui.trips.isEmpty() && !ui.tripsLoading) vm.loadTrips()
-                        p.driveTo(if (h.name.isBlank()) h.copy(name = String.format(java.util.Locale.US, "%.5f, %.5f", h.lat, h.lon)) else h)
-                    }) else null,
+                    onPlan = if (electric) ({ planTo(h) }) else null,
                     onAddStop = null, onClose = { held = null },
-                )
-            } else if (sel != null) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(sel.name, style = Type.label.copy(fontSize = 17.sp), color = c.text)
-                        Text(listOfNotNull(sel.address.ifBlank { null }, if (sel.maxKw > 0) "${sel.maxKw.toInt()} kW" else null, "${sel.points} points").joinToString(" · "), style = Type.small, color = c.muted)
+                ) else if (sel != null) Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(42.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) { LfIcon(LfIcons.BoltFilled, c.onAccent, 20.dp) }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(sel.name, style = Type.label.copy(fontSize = 17.sp), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(sel.address.ifBlank { null }, if (sel.maxKw > 0) "${sel.maxKw.toInt()} kW" else null, "${sel.points} points").joinToString(" · "), style = Type.small, color = c.muted)
+                        }
+                        LfIcon(LfIcons.Close, c.muted, 20.dp, "Close", Modifier.clip(CircleShape).clickable { selected = null }.padding(8.dp).size(20.dp))
                     }
-                    LfIcon(LfIcons.Close, c.muted, 20.dp, "Close", Modifier.clickable { selected = null })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrimaryButton("Navigate", Modifier.weight(1f), icon = LfIcons.Locate) {
-                        platform.openUrl("google.navigation:q=${sel.lat},${sel.lon}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PrimaryButton("Navigate", Modifier.weight(1f), icon = LfIcons.Locate) { platform.openUrl("google.navigation:q=${sel.lat},${sel.lon}") }
+                        if (electric) SecondaryButton("Plan trip", Modifier.weight(1f)) { planTo(no.lionflow.app.plan.Place(sel.name, sel.address, sel.lat, sel.lon)) }
                     }
-                }
-            } else {
-                val st = ui.status
-                val carLat = st?.lat
-                val carLon = st?.lon
-                val moving = st?.moving == true
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(c.raised), contentAlignment = Alignment.Center) { LfIcon(LfIcons.Car, c.accentInk, 20.dp) }
-                    Column(Modifier.weight(1f)) {
-                        Text("Your car", style = Type.label, color = c.text)
-                        Text(if (carLat != null) (if (moving) "Driving" else "Parked") + " · tap a charger, or hold the map to choose a place" else "Position not available yet", style = Type.small, color = c.muted)
-                    }
-                    if (carLat != null && carLon != null) Text("Go", style = Type.label, color = c.accentInk, modifier = Modifier.clickable {
-                        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(carLat, carLon), 15.0))
-                    }.padding(8.dp))
-                }
+                } else CarAndLatest(p, ui, electric, { la, lo -> map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(la, lo), 15.0)) }) { planTo(it) }
+                Text((if (satellite) no.lionflow.app.car.CarMap.satelliteCredit(ctx) + " · " else "") + "Map © OpenStreetMap contributors · OpenFreeMap" + if (ui.chargers.isNotEmpty()) (if (s.chargerSource == "nobil") " · Chargers: NOBIL" else if (ui.chargers.any { it.id.startsWith("irve-") }) " · Chargers: IRVE (data.gouv.fr)" else " · Chargers: OpenStreetMap") else "", style = Type.tiny.copy(fontSize = 10.sp), color = c.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp).clickable { platform.openUrl("https://www.openstreetmap.org/copyright") })
             }
-            Text((if (satellite) no.lionflow.app.car.CarMap.satelliteCredit(ctx) + " · " else "") + "Map © OpenStreetMap contributors · OpenFreeMap" + if (ui.chargers.isNotEmpty()) (if (s.chargerSource == "nobil") " · Chargers: NOBIL" else if (ui.chargers.any { it.id.startsWith("irve-") }) " · Chargers: IRVE (data.gouv.fr)" else " · Chargers: OpenStreetMap") else "", style = Type.tiny.copy(fontSize = 10.sp), color = c.muted,
-                modifier = Modifier.clickable { platform.openUrl("https://www.openstreetmap.org/copyright") })
         }
 
-        // Planner, big screens: a panel beside the map with the form on top and the plan under it
+        // ---- On the right: the type of map, zoom, north up, and where I am. When a trip leaves little of the map,
+        // the zoom and north wait until its sheet is pulled down.
+        if (!showSearch && !(sheetShows && level == 2)) {
+            val top = if (p.open && wide) 12.dp else headH
+            val free = fullH - top - (if (sheetShows) sheetHeight(level, fullH) else footH + 24.dp)
+            if (free > 116.dp) MapControls(
+                Modifier.align(Alignment.TopEnd).then(if (p.open && wide) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier).padding(top = top, end = 12.dp),
+                all = free > 296.dp, type = showType, onType = { showType = !showType }, satellite = satellite, is3d = is3d, bearing = bearing,
+                onSatellite = { satellite = it; no.lionflow.app.car.CarMap.setSatellite(ctx, it) }, on3d = { is3d = it },
+                onZoom = { map?.animateCamera(if (it) CameraUpdateFactory.zoomIn() else CameraUpdateFactory.zoomOut()) },
+                onNorth = { map?.animateCamera(CameraUpdateFactory.bearingTo(0.0)) },
+                onMe = {
+                    vm.loadLocationAndWeather()
+                    val t = ui.myLat?.let { LatLng(it, ui.myLon ?: 0.0) } ?: ui.status?.lat?.let { LatLng(it, ui.status?.lon ?: 0.0) }
+                    if (t != null) map?.animateCamera(CameraUpdateFactory.newLatLngZoom(t, 14.0)) else platform.requestLocation()
+                },
+            )
+        }
+
+        // ---- Big screens: a panel beside the map with the search, or the addresses with the plan under them
         if (p.open && wide) Column(
             Modifier.align(Alignment.TopStart).width(392.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars).padding(12.dp)
-                .shadow(10.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(24.dp)).blockTouches(),
+                .shadow(10.dp, card).clip(card).background(c.bg).border(1.dp, c.line, card).blockTouches(),
         ) {
-            PlanHeader(back = false) { p.close() }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                PlanForm(p, ui, s)
-                if (p.plan != null) {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
-                    PlanResult(p, s, options = false) { la, lo -> showOnMap(la, lo) }
-                }
-            }
-        }
-
-        // Planner, phones: the address form fills the screen (so the keyboard has room)…
-        if (showForm) Column(Modifier.fillMaxSize().background(c.bg).blockTouches().windowInsetsPadding(WindowInsets.statusBars).imePadding()) {
-            PlanHeader(back = true) { if (p.plan != null) p.editing = false else p.close() }
-            // On a screen between phone and tablet size (a folded-out phone held upright) the form keeps a readable width, in the middle.
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    PlanForm(p, ui, s)
-                }
-            }
-        }
-
-        // …and the plan is a sheet over the map: drag or tap the handle to make it small or tall
-        if (showSheet) {
-            var tall by remember { mutableStateOf(true) }
-            var drag by remember { mutableStateOf(0f) }
-            val sheetH by animateDpAsState(if (tall) fullH * 0.58f else 172.dp, label = "sheet")
-            val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheetH).shadow(16.dp, shape).clip(shape).background(c.card).blockTouches()) {
-                Box(
-                    Modifier.fillMaxWidth().height(28.dp)
-                        .draggable(rememberDraggableState { drag += it }, Orientation.Vertical, onDragStopped = { if (drag < -16f) tall = true else if (drag > 16f) tall = false; drag = 0f })
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tall = !tall },
-                    contentAlignment = Alignment.Center,
-                ) { Box(Modifier.width(40.dp).height(4.dp).clip(CircleShape).background(c.bar)) }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PlanResult(p, s, options = true) { la, lo -> tall = false; showOnMap(la, lo) }
+            if (searching) PlanSearch(p, ui, s, Modifier.fillMaxSize())
+            else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TripStops(p, ui, Modifier.padding(horizontal = 12.dp)) { p.close() }
+                TripChoices(p, { showOptions = true }, PaddingValues(horizontal = 12.dp))
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (p.plan == null) PlanWaiting(p) else {
+                        PlanSummary(p, s)
+                        PlanDetails(p, s, { showOptions = true }) { la, lo -> showOnMap(la, lo) }
                     }
                 }
             }
         }
 
-        // A place held on the map while a trip is on show: make it a stop on the way.
-        val h = held
-        if (p.open && h != null && !showForm) PlaceCard(
-            p, h,
-            (if (wide) Modifier.align(Alignment.BottomCenter).padding(start = 404.dp, end = 12.dp, bottom = 16.dp).widthIn(max = 420.dp)
-            else Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(start = 12.dp, end = 72.dp, top = 68.dp))
-                .fillMaxWidth().shadow(10.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(20.dp)).blockTouches().padding(14.dp),
-            onNavigate = { platform.openUrl(String.format(java.util.Locale.US, "google.navigation:q=%.6f,%.6f", h.lat, h.lon)) },
-            onPlan = null,
-            onAddStop = if (planning && p.canAddStop) ({
-                held = null
-                p.addVia(if (h.name.isBlank()) h.copy(name = String.format(java.util.Locale.US, "%.5f, %.5f", h.lat, h.lon)) else h)
-            }) else null,
-            onClose = { held = null },
-        )
+        // ---- Phones: the search fills the screen, so the keyboard has room
+        if (showSearch) Box(Modifier.fillMaxSize().background(c.bg).blockTouches().windowInsetsPadding(WindowInsets.statusBars).imePadding(), contentAlignment = Alignment.TopCenter) {
+            // On a screen between phone and tablet size (a folded-out phone held upright) it keeps a readable width, in the middle.
+            PlanSearch(p, ui, s, Modifier.widthIn(max = 600.dp).fillMaxSize())
+        }
 
-        // A charger along the route that was tapped on the map
-        val sel = selPlan?.let { id -> p.chargers.firstOrNull { it.id == id } }
-        if (p.open && sel != null && !showForm) {
-            val isStop = p.plan?.stops?.any { it.charger.id == sel.id } == true
-            PlanChargerCard(
-                sel, isStop, s,
-                if (wide) Modifier.align(Alignment.BottomCenter).padding(start = 404.dp, end = 12.dp, bottom = 16.dp).widthIn(max = 420.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(20.dp))
-                else Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(start = 12.dp, end = 72.dp, top = 68.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(20.dp)),
-                onAdd = { p.addStop(sel.id); selPlan = null }, onRemove = { p.removeStop(sel.id); selPlan = null }, onClose = { selPlan = null },
-            )
+        if (showOptions && p.open) TripOptionsSheet(p) { showOptions = false }
+    }
+}
+
+/** How tall the plan's sheet is at each of its three steps. */
+private fun sheetHeight(level: Int, full: androidx.compose.ui.unit.Dp) = when (level) { 0 -> 152.dp; 1 -> full * 0.5f; else -> full * 0.92f }
+
+/** The plan as a sheet over the map: drag its top up or down, or tap it, to see more of the plan or more of the map. */
+@Composable
+private fun PlanSheet(p: Planner, s: AppSettings, modifier: Modifier, level: Int, onLevel: (Int) -> Unit, full: androidx.compose.ui.unit.Dp, onOptions: () -> Unit, onShow: (Double, Double) -> Unit) {
+    val c = LocalLf.current
+    var drag by remember { mutableStateOf(0f) }
+    val step = with(LocalDensity.current) { 24.dp.toPx() }
+    val far = with(LocalDensity.current) { (full * 0.45f).toPx() }
+    val tall by animateDpAsState(sheetHeight(level, full), label = "sheet")
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    Column(modifier.fillMaxWidth().height(tall).shadow(18.dp, shape).clip(shape).background(c.card).blockTouches(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxWidth()
+                .draggable(rememberDraggableState { drag += it }, Orientation.Vertical, onDragStopped = {
+                    val by = if (kotlin.math.abs(drag) > far) 2 else if (kotlin.math.abs(drag) > step) 1 else 0
+                    onLevel((level + if (drag < 0) by else -by).coerceIn(0, 2)); drag = 0f
+                })
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onLevel(if (level == 1) 0 else 1) },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.padding(top = 10.dp, bottom = 8.dp).width(40.dp).height(4.dp).clip(CircleShape).background(c.bar))
+            PlanSummary(p, s, Modifier.widthIn(max = 600.dp).padding(start = 20.dp, end = 20.dp, bottom = 14.dp))
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) { PlanDetails(p, s, onOptions, onShow) }
+        }
+    }
+}
+
+/** Where the car is, and the latest places from the search: tap one and the trip there is planned. */
+@Composable
+private fun CarAndLatest(p: Planner, ui: UiState, electric: Boolean, onCar: (Double, Double) -> Unit, onPlace: (no.lionflow.app.plan.Place) -> Unit) {
+    val c = LocalLf.current
+    val lat = ui.status?.lat
+    val lon = ui.status?.lon
+    Row(
+        Modifier.fillMaxWidth().then(if (lat != null && lon != null) Modifier.clickable(role = Role.Button) { onCar(lat, lon) } else Modifier).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(c.raised), contentAlignment = Alignment.Center) { LfIcon(LfIcons.Car, c.accentInk, 21.dp) }
+        Column(Modifier.weight(1f)) {
+            Text("Your car", style = Type.label, color = c.text)
+            Text(if (lat == null) "Position not available yet" else if (ui.status?.moving == true) "Driving" else "Parked", style = Type.small, color = c.muted)
+        }
+        if (lat != null) Box(Modifier.size(40.dp).clip(CircleShape).background(c.raised).semantics { contentDescription = no.lionflow.app.ui.l10n.L10n.tr("Show on map") }, contentAlignment = Alignment.Center) { LfIcon(LfIcons.Pin, c.accentInk, 18.dp) }
+    }
+    val latest = if (electric) p.latest else emptyList()
+    if (latest.isEmpty()) Text("Tap a charger, or hold the map to choose a place", style = Type.small, color = c.muted, modifier = Modifier.padding(horizontal = 16.dp))
+    else Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (place in latest) Row(
+            Modifier.heightIn(min = 40.dp).widthIn(max = 220.dp).clip(CircleShape).background(c.raised).clickable(role = Role.Button) { onPlace(place) }.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            LfIcon(LfIcons.Clock, c.muted, 15.dp)
+            androidx.compose.material3.Text(placeName(place), style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The buttons on the right of the map, in one line: the type of map (street or satellite, flat or 3D), zoom, north up and where I am. */
+@Composable
+private fun MapControls(
+    modifier: Modifier, all: Boolean, type: Boolean, onType: () -> Unit, satellite: Boolean, is3d: Boolean, bearing: Float,
+    onSatellite: (Boolean) -> Unit, on3d: (Boolean) -> Unit, onZoom: (Boolean) -> Unit, onNorth: () -> Unit, onMe: () -> Unit,
+) {
+    val c = LocalLf.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+        if (type) Column(
+            Modifier.shadow(8.dp, shape).clip(shape).background(c.card).border(1.dp, c.line, shape).blockTouches().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            no.lionflow.app.ui.components.Segmented(listOf("map" to "Map", "sat" to "Satellite"), if (satellite) "sat" else "map") { onSatellite(it == "sat") }
+            no.lionflow.app.ui.components.Segmented(listOf("2" to "2D", "3" to "3D"), if (is3d) "3" else "2") { on3d(it == "3") }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MapGroup { IconMapButton(LfIcons.Layers, "Map type", if (type) c.accentInk else c.text, onType) }
+            if (all) MapGroup {
+                IconMapButton(LfIcons.Plus, "Zoom in", c.text) { onZoom(true) }
+                Box(Modifier.width(48.dp).height(1.dp).background(c.line))
+                IconMapButton(LfIcons.Minus, "Zoom out", c.text) { onZoom(false) }
+            }
+            if (all) MapGroup {
+                Box(Modifier.size(48.dp).clickable(role = Role.Button, onClick = onNorth).semantics { contentDescription = no.lionflow.app.ui.l10n.L10n.tr("Reset rotation to north") }, contentAlignment = Alignment.Center) { CompassNeedle(bearing) }
+            }
+            MapGroup { IconMapButton(LfIcons.Locate, "Show my location", Color(0xFF3D7BE0), onMe) }
         }
     }
 }
 
 @Composable
-private fun PlanHeader(back: Boolean, onClose: () -> Unit) {
+private fun MapGroup(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val c = LocalLf.current
-    Row(Modifier.fillMaxWidth().padding(start = if (back) 6.dp else 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (back) LfIcon(LfIcons.Back, c.text, 22.dp, "Back", Modifier.clip(CircleShape).clickable(onClick = onClose).padding(10.dp))
-        Text("Plan a trip", style = Type.stat, color = c.text, modifier = Modifier.weight(1f))
-        if (!back) LfIcon(LfIcons.Close, c.muted, 22.dp, "Close", Modifier.clip(CircleShape).clickable(onClick = onClose).padding(10.dp))
-    }
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.shadow(6.dp, shape).clip(shape).background(c.card).border(1.dp, c.line, shape), content = content)
 }
 
 /** The route as a GeoJSON line (points closer than ~30 m are skipped to keep it light). */
@@ -809,28 +846,22 @@ private fun showPin(ctx: Context, style: Style, at: no.lionflow.app.plan.Place?)
 }
 
 @Composable
-private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
+private fun FilterChip(text: String, active: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
     val c = LocalLf.current
-    Box(
-        Modifier.heightIn(min = 38.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(if (active) c.text else c.card)
-            .border(1.dp, if (active) c.text else c.line, CircleShape).clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = if (active) c.card else c.text) }
-}
-
-@Composable
-private fun MapButton(text: String, active: Boolean, onClick: () -> Unit) {
-    val c = LocalLf.current
-    Box(Modifier.width(48.dp).height(44.dp).background(if (active) c.text else Color.Transparent).clickable(role = Role.RadioButton, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(text, style = Type.small.copy(fontWeight = FontWeight.Bold), color = if (active) c.card else c.muted)
+    Row(
+        Modifier.heightIn(min = 40.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(if (active) c.text else c.card)
+            .border(1.dp, if (active) c.text else c.line, CircleShape).clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 15.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) LfIcon(icon, if (active) c.card else c.accentInk, 15.dp)
+        androidx.compose.material3.Text(text, style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = if (active) c.card else c.text, maxLines = 1)
     }
 }
 
 @Composable
-private fun IconMapButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    val c = LocalLf.current
-    Box(Modifier.width(48.dp).height(44.dp).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        LfIcon(icon, c.text, 18.dp)
+private fun IconMapButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Box(Modifier.width(48.dp).height(48.dp).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = no.lionflow.app.ui.l10n.L10n.tr(label) }, contentAlignment = Alignment.Center) {
+        LfIcon(icon, tint, 20.dp)
     }
 }
 

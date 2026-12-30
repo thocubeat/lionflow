@@ -1,0 +1,17 @@
+# Every server the app can contact is on a list (.github/scripts/check-servers.py). One that isn't stops here, on every
+# push, so none can come in unseen.
+name: Server check
+on:
+  push:
+    branches-ignore: [ stats ]
+    paths: [ "Android/**", "iOS/**", ".github/scripts/check-servers.py", ".github/workflows/servers.yml" ]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  servers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only servers that are on the list
+        run: python3 .github/scripts/check-servers.py

@@ -85,7 +85,7 @@ final class AppServices {
     /** Told when there is a fresh status (or none any more): the widget and the watch show it. */
     var statusChanged: (VehicleStatus?) -> Void = { _ in }
     var weather: (Double, Double) async throws -> Weather = { lat, lon in try await WeatherApi.forecast(lat, lon) }
-    var chargersNear: (Double, Double) async throws -> [Charger] = { lat, lon in try await OsmChargers.near(lat, lon) }
+    var chargersNear: (Double, Double) async throws -> [Charger] = { lat, lon in try await OsmChargers.near(Http.about(lat), Http.about(lon)) }
     var chargersInBox: (Double, Double, Double, Double) async throws -> [Charger] = { s, w, n, e in try await OsmChargers.inBox(s, w, n, e) }
     var address: (Double, Double) async -> String? = { lat, lon in try? await Geocoder.reverse(lat, lon) }
 

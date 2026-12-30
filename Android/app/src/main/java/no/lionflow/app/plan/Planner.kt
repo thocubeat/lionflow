@@ -30,8 +30,8 @@ class Planner(
     private val myPos: () -> Pair<Double, Double>?,
 ) {
     var open by mutableStateOf(false)
-    /** The address form is showing (phones: full screen). */
-    var editing by mutableStateOf(true)
+    /** The address being typed in the search: 0 = from, 1 = to, 2 and up = a stop on the way, -1 = none (the trip shows). */
+    var field by mutableStateOf(-1)
     /** null = where the car is. */
     var from by mutableStateOf<Place?>(null)
     var to by mutableStateOf<Place?>(null)
@@ -153,7 +153,7 @@ class Planner(
             searching = true
             try {
                 val near = myPos() ?: status()?.let { st -> st.lat?.let { la -> st.lon?.let { lo -> la to lo } } }
-                results = PlanApi.search(q.trim(), near?.first, near?.second, no.lionflow.app.ui.l10n.L10n.lang)
+                results = PlanApi.search(q.trim(), near?.first?.let { Http.about(it) }, near?.second?.let { Http.about(it) }, no.lionflow.app.ui.l10n.L10n.lang)
             } catch (e: CancellationException) { throw e } catch (_: Exception) { results = emptyList() }
             searching = false
         }
@@ -174,8 +174,12 @@ class Planner(
         storePlaces("planRecent", recent)
     }
 
+    /** The latest 10 places from the search, newest first. The favourites have a place of their own, so they are not among them. */
+    val latest: List<Place> get() = recent.filterNot { isSaved(it) }.take(10)
+
+    /** More are kept than are shown: a favourite among them doesn't take the place of another one. */
     private fun remember(p: Place) {
-        recent = (listOf(p) + recent.filterNot { same(it, p) }).take(6)
+        recent = (listOf(p) + recent.filterNot { same(it, p) }).take(30)
         storePlaces("planRecent", recent)
     }
 
@@ -233,9 +237,8 @@ class Planner(
                 // Hills and weather are fetched at the same time as the chargers, not one after the other.
                 condFor = r; condJob = scope.async { ensureConditions(r) }
                 priceCountry = if (a.country.isNotBlank() && a.country.equals(b.country, ignoreCase = true)) a.country else ""
-                remember(b); from?.let { remember(it) }; via.forEach { remember(it) }
+                via.forEach { remember(it) }; from?.let { remember(it) }; remember(b)   // the destination last: it is the latest
                 compute()
-                editing = false
                 // The forecast sometimes fails on the first try: ask once more in the background and redo the plan.
                 if (missingWeather(r)) { kotlinx.coroutines.delay(1_500L); compute() }
                 startAlts()
@@ -517,7 +520,7 @@ class Planner(
     }
 
     /** Start from where the car is now (or this phone, without the car's position). Plans again when a plan is showing. */
-    fun startAtCar() { from = null; if (route != null) go() }
+    fun startAtCar() { from = null; go() }
 
     fun deleteTrip(id: Long) { SavedRoutes.delete(app, id); savedTrips = SavedRoutes.all(app) }
 
@@ -562,7 +565,7 @@ class Planner(
             corridorFor = r; corridorRaw = emptyList(); corridorFull = false
             viaRawKey = planVias.joinToString("|") { "${it.lat},${it.lon}" }; viaRaw = emptyList()
             alts = listOf(AltRoute(r, pl, null)); altIndex = 0; userPicked = true; autoPicked = true
-            error = null; busy = null; editing = false
+            error = null; busy = null; field = -1
         } catch (e: Exception) {
             error = "Couldn't open the saved trip"
         }
@@ -751,6 +754,40 @@ class Planner(
     val changed: Boolean get() = edits.isNotEmpty() || excluded.isNotEmpty()
     fun resetStops() { edits = emptyList(); excluded = emptySet(); recompute() }
 
+    // ---------------- the search ----------------
+
+    /** Opens the planner on an empty search: where to? */
+    fun begin() {
+        close()
+        from = null; to = null; vias = emptyList(); stays = emptyList(); roundTrip = false; departAt = null; startPct = null
+        open = true; field = 1
+    }
+
+    /** Opens the search for one of the addresses (see [field]). */
+    fun edit(which: Int) { clearSearch(); field = which }
+
+    /** One more stop on the way: opens the search for it. */
+    fun newVia() { if (vias.size < 3) { addVia(); edit(vias.size + 1) } }
+
+    /** A place was picked in the search (null = the car's position): it takes its place in the trip, which is planned at once. */
+    fun choose(place: Place?) {
+        when (val f = field) { 0 -> from = place; 1 -> to = place; else -> setVia(f - 2, place) }
+        clearSearch()
+        if (to == null) field = 1 else { field = -1; go() }
+    }
+
+    /** Back from the search without picking anything: a new stop that stayed empty goes, and without a destination there is no trip. */
+    fun leaveSearch() {
+        val i = field - 2
+        clearSearch()
+        if (i in vias.indices && vias[i] == null) removeVia(i)
+        if (to == null) close() else field = -1
+    }
+
+    /** Takes a stop on the way out, or turns the trip around, and plans it again. */
+    fun dropVia(i: Int) { removeVia(i); go() }
+    fun turnAround() { swapEnds(); if (to == null) field = 1 else go() }
+
     fun addVia() { if (vias.size < 3) { vias = vias + null; stays = stays.take(vias.size - 1).let { it + List(vias.size - it.size) { 0 } } } }
     fun setVia(i: Int, place: Place?) { if (i in vias.indices) vias = vias.toMutableList().also { it[i] = place } }
 
@@ -787,7 +824,7 @@ class Planner(
         close()
         from = null; vias = emptyList(); stays = emptyList(); roundTrip = false; departAt = null
         to = place
-        open = true; editing = true
+        open = true; field = -1
         go()
     }
 
@@ -881,7 +918,7 @@ class Planner(
     /** Closes the planner and takes the route off the map. */
     fun close() {
         planJob?.cancel(); searchJob?.cancel(); altJob?.cancel(); alts = emptyList(); altIndex = 0; ferryInfo = emptyList()
-        open = false; editing = true; busy = null; error = null
+        open = false; field = -1; busy = null; error = null
         prefetch?.cancel(); prefetch = null; prefetchFor = null
         route = null; plan = null; chargers = emptyList(); corridorFor = null; corridorRaw = emptyList(); viaRawKey = ""; viaRaw = emptyList(); edits = emptyList(); excluded = emptySet()
         results = emptyList()

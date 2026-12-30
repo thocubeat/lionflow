@@ -12,8 +12,8 @@ final class Planner: ObservableObject {
     private let prices: Prices
 
     @Published var open = false
-    /** The address form is showing (phones: full screen). */
-    @Published var editing = true
+    /** The address being typed in the search: 0 = from, 1 = to, 2 and up = a stop on the way, -1 = none (the trip shows). */
+    @Published var field = -1
     /** nil = where the car is. */
     @Published var from: Place? = nil
     @Published var to: Place? = nil
@@ -131,7 +131,7 @@ final class Planner: ObservableObject {
             var near = self.myPos()
             if near == nil, let st = self.status(), let la = st.lat, let lo = st.lon { near = (la, lo) }
             do {
-                let found = try await PlanApi.search(text, near?.0, near?.1, L10n.lang)
+                let found = try await PlanApi.search(text, near.map { Http.about($0.0) }, near.map { Http.about($0.1) }, L10n.lang)
                 if Task.isCancelled { return }
                 self.results = found
             } catch {
@@ -157,8 +157,12 @@ final class Planner: ObservableObject {
         storePlaces("planRecent", recent)
     }
 
+    /** The latest 10 places from the search, newest first. The favourites have a place of their own, so they are not among them. */
+    var latest: [Place] { Array(recent.filter { !isSaved($0) }.prefix(10)) }
+
     private func remember(_ p: Place) {
-        recent = Array(([p] + recent.filter { !same($0, p) }).prefix(6))
+        // More are kept than are shown: a favourite among them doesn't take the place of another one.
+        recent = Array(([p] + recent.filter { !same($0, p) }).prefix(30))
         storePlaces("planRecent", recent)
     }
 
@@ -223,11 +227,10 @@ final class Planner: ObservableObject {
                 self.condFor = r
                 self.condJob = Task { [weak self] in await self?.ensureConditions(r) }
                 self.priceCountry = !a.country.isEmpty && a.country.lowercased() == b.country.lowercased() ? a.country : ""
-                self.remember(b)
-                if let f = self.from { self.remember(f) }
                 for v in via { self.remember(v) }
+                if let f = self.from { self.remember(f) }
+                self.remember(b)   // the destination last: it is the latest
                 try await self.compute()
-                self.editing = false
                 // The forecast sometimes fails on the first try: ask once more in the background and redo the plan.
                 if self.missingWeather(r) {
                     try await Task.sleep(nanoseconds: 1_500_000_000)
@@ -549,7 +552,7 @@ final class Planner: ObservableObject {
     }
 
     /** Start from where the car is now (or this phone, without the car's position). Plans again when a plan is showing. */
-    func startAtCar() { from = nil; if route != nil { go() } }
+    func startAtCar() { from = nil; go() }
 
     func deleteTrip(_ id: Int64) { SavedTrips.delete(id); savedTrips = SavedTrips.all() }
 
@@ -610,7 +613,7 @@ final class Planner: ObservableObject {
         corridorFor = r; corridorRaw = []; corridorFull = false
         viaRawKey = planVias.map { "\($0.lat),\($0.lon)" }.joined(separator: "|"); viaRaw = []
         alts = [AltRoute(route: r, plan: pl, raw: nil)]; altIndex = 0; userPicked = true; autoPicked = true
-        error = nil; busy = nil; editing = false
+        error = nil; busy = nil; field = -1
     }
 
     /** Minutes spent at the far end of a round trip (not part of the trip's total time). */
@@ -847,9 +850,43 @@ final class Planner: ObservableObject {
         close()
         from = nil; vias = []; stays = []; roundTrip = false; departAt = nil
         to = place
-        open = true; editing = true
+        open = true; field = -1
         go()
     }
+
+    // ---------------- the search ----------------
+
+    /** Opens the planner on an empty search: where to? */
+    func begin() {
+        close()
+        from = nil; to = nil; vias = []; stays = []; roundTrip = false; departAt = nil; startPct = nil
+        open = true; field = 1
+    }
+
+    /** Opens the search for one of the addresses (see `field`). */
+    func edit(_ which: Int) { clearSearch(); field = which }
+
+    /** One more stop on the way: opens the search for it. */
+    func newVia() { if vias.count < 3 { addVia(); edit(vias.count + 1) } }
+
+    /** A place was picked in the search (nil = the car's position): it takes its place in the trip, which is planned at once. */
+    func choose(_ place: Place?) {
+        if field == 0 { from = place } else if field == 1 { to = place } else { setVia(field - 2, place) }
+        clearSearch()
+        if to == nil { field = 1 } else { field = -1; go() }
+    }
+
+    /** Back from the search without picking anything: a new stop that stayed empty goes, and without a destination there is no trip. */
+    func leaveSearch() {
+        let i = field - 2
+        clearSearch()
+        if vias.indices.contains(i), vias[i] == nil { removeVia(i) }
+        if to == nil { close() } else { field = -1 }
+    }
+
+    /** Takes a stop on the way out, or turns the trip around, and plans it again. */
+    func dropVia(_ i: Int) { removeVia(i); go() }
+    func turnAround() { swapEnds(); if to == nil { field = 1 } else { go() } }
 
     /** Room for one more stop on the way. */
     var canAddStop: Bool { vias.filter { $0 != nil }.count < 3 }
@@ -943,7 +980,7 @@ final class Planner: ObservableObject {
     func close() {
         planJob?.cancel(); searchJob?.cancel(); altJob?.cancel()
         alts = []; altIndex = 0; ferryInfo = []
-        open = false; editing = true; busy = nil; error = nil
+        open = false; field = -1; busy = nil; error = nil
         prefetch?.cancel(); prefetch = nil; prefetchFor = nil
         route = nil; plan = nil; chargers = []; corridorFor = nil; corridorRaw = []; viaRawKey = ""; viaRaw = []; edits = []; excluded = []
         results = []; searching = false

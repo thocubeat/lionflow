@@ -84,7 +84,7 @@ object CarHub {
         fuelBusy = true; updatePlacesLoading(); _placesProblem.value = null
         scope.launch {
             try {
-                val list = OsmChargers.near(lat, lon, 15000, 60, "fuel")
+                val list = OsmChargers.near(Http.about(lat), Http.about(lon), 15000, 60, "fuel")
                 if (list.isNotEmpty()) {
                     _fuel.value = list.withDistance(lat, lon)
                     fuelAt = System.currentTimeMillis(); fuelLat = lat; fuelLon = lon
@@ -337,7 +337,7 @@ object CarHub {
                     _chargers.value = kept.first
                     if (System.currentTimeMillis() - kept.second < 6 * 3600_000L) return@launch
                 }
-                val list = if (src == "nobil" && key.isNotEmpty()) NobilApi.near(key, lat, lon) else OsmChargers.near(lat, lon)
+                val list = if (src == "nobil" && key.isNotEmpty()) NobilApi.near(key, Http.about(lat), Http.about(lon)) else OsmChargers.near(Http.about(lat), Http.about(lon))
                 if (list.isEmpty() && _chargers.value.isEmpty()) _placesProblem.value = "No chargers found nearby"
                 if (list.isNotEmpty()) {
                     _chargers.value = list.withDistance(lat, lon)

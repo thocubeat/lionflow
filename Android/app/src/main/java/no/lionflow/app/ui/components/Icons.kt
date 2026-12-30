@@ -88,6 +88,13 @@ object LfIcons {
     val Close = stroke("close", "M6 6l12 12M18 6L6 18")
     val Fan = stroke("fan", "M12 12c-2-3-1-7 2-8 1 3-1 5-2 8zM12 12c3-2 7-1 8 2-3 1-5-1-8-2zM12 12c2 3 1 7-2 8-1-3 1-5 2-8zM12 12c-3 2-7 1-8-2 3-1 5 1 8 2z")
     val Plug = stroke("plug", "M9 2v6M15 2v6", "M6 8h12v3a6 6 0 0 1-12 0z", "M12 17v5")
+    val Clock = stroke("clock", circle(12f, 12f, 9f), "M12 7v5l3.5 2")
+    val Layers = stroke("layers", "M12 3l9 5-9 5-9-5z", "M3 13l9 5 9-5")
+    val Sliders = stroke("sliders", "M4 7h9M19 7h1M4 17h1M11 17h9", circle(16f, 7f, 2.5f), circle(8f, 17f, 2.5f))
+    val Loop = stroke("loop", "M17 3l4 4-4 4", "M3 11V10a3 3 0 0 1 3-3h15", "M7 21l-4-4 4-4", "M21 13v1a3 3 0 0 1-3 3H3")
+    val Undo = stroke("undo", "M9 14L4 9l5-5", "M4 9h10a5.5 5.5 0 0 1 0 11h-3")
+    val Info = stroke("info", circle(12f, 12f, 9f), "M12 11v5M12 7.9v.1")
+    val Swap = stroke("swap", "M7 4v16M7 4L3.5 7.5M7 4l3.5 3.5M17 20V4M17 20l-3.5-3.5M17 20l3.5-3.5")
     val Image = stroke("image", "M3 5h18v14H3z", circle(9f, 10f, 1.6f), "M21 16l-5-5-8 8")
 }
 

@@ -31,6 +31,9 @@ object Http {
     /** MET Norway and OpenStreetMap's address search require a contact in the User-Agent. */
     const val CONTACT_AGENT = "LionFlow/1.0 (github.com/thocubeat/lionflow)"
 
+    /** A latitude or longitude rounded to about 1 km, for searches that only need to know the area (not where exactly the car is parked). */
+    fun about(v: Double): Double = Math.round(v * 100) / 100.0
+
     suspend fun text(req: Request, via: OkHttpClient = client): String = withContext(Dispatchers.IO) {
         via.newCall(req).execute().use { resp ->
             val body = resp.body?.string() ?: ""

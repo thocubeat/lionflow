@@ -28,6 +28,9 @@ enum Http {
     /** MET Norway and OpenStreetMap's address search require a contact in the User-Agent. */
     static let contactAgent = "LionFlow/1.0 (github.com/thocubeat/lionflow)"
 
+    /** A latitude or longitude rounded to about 1 km, for searches that only need to know the area (not where exactly the car is parked). */
+    static func about(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+
     /** No cookies and no cache, like the Android app's client. Tests put their own session here. */
     static var session: URLSession = {
         let c = URLSessionConfiguration.ephemeral

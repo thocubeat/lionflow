@@ -29,6 +29,7 @@ import no.lionflow.app.api.AuthExpiredException
 import no.lionflow.app.api.Charger
 import no.lionflow.app.api.CommandResult
 import no.lionflow.app.api.Tracker
+import no.lionflow.app.api.Http
 import no.lionflow.app.api.NobilApi
 import no.lionflow.app.api.Vehicle
 import no.lionflow.app.api.Weather
@@ -267,9 +268,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
             }
             if (to == null) { toast("No places found"); return@launch }
-            planner.to = to
-            planner.open = true
-            planner.editing = true
+            planner.driveTo(to)
             setTab(Tab.Map)
         }
     }
@@ -1467,7 +1466,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         cachedChargers(src, la, lo, 30L * 86_400_000L)?.let { list -> _ui.update { it.copy(chargers = list) } }
         viewModelScope.launch {
             try {
-                val list = if (src == "nobil") NobilApi.near(key, la, lo) else no.lionflow.app.api.OsmChargers.near(la, lo)
+                val list = if (src == "nobil") NobilApi.near(key, Http.about(la), Http.about(lo)) else no.lionflow.app.api.OsmChargers.near(Http.about(la), Http.about(lo))
                 if (list.isNotEmpty()) saveChargers(src, la, lo, list)
                 chargerRetries = 0
                 lastBox = null // the list below replaces the chargers of the map: the view must be loaded again

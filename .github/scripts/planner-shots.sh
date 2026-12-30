@@ -1,0 +1,72 @@
+#!/bin/bash
+# Runs inside an emulator job: goes through the Map tab and the trip planner in demo mode the way a person would, and
+# takes a picture of every step. The address search and the route need the internet, as in the app.
+APK=Android/app/build/outputs/apk/debug/app-debug.apk
+PKG=no.lionflow.app.debug
+OUT=${1:-/tmp/planner}
+mkdir -p "$OUT"
+adb install -r "$APK"
+sleep 40
+adb shell input keyevent KEYCODE_ENTER
+for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p || true; done
+adb emu geo fix 10.7522 59.9139
+
+snap() { adb exec-out screencap -p > "$OUT/$PRE$(printf %02d $((++N)))-$1.png"; }
+# Taps the middle of the first thing whose text or description holds the words. Waits for it up to $2 seconds.
+tap() {
+  local end=$((SECONDS + ${2:-8})) at
+  while :; do
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1
+    at=$(python3 - "$1" <<'PY'
+import re, sys
+try: s = open('/tmp/ui.xml', encoding='utf-8').read()
+except OSError: sys.exit()
+want = sys.argv[1].lower()
+for m in re.finditer(r'<node [^>]*>', s):
+    n = m.group(0)
+    t = re.search(r' text="([^"]*)"', n).group(1) + '|' + re.search(r'content-desc="([^"]*)"', n).group(1)
+    if want in t.lower():
+        a, b, c, d = map(int, re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', n).groups())
+        if c > a and d > b: print((a + c) // 2, (b + d) // 2); break
+PY
+)
+    [ -n "$at" ] && { adb shell input tap $at; sleep 1.5; return 0; }
+    [ $SECONDS -ge $end ] && { echo "NOT FOUND: $1"; snap "missing-${1// /-}"; return 1; }
+    sleep 1
+  done
+}
+open_map() { adb shell am force-stop $PKG; adb shell am start -W -n $PKG/no.lionflow.app.MainActivity --es demo_tab Map > /dev/null; sleep "${1:-9}"; }
+plan_to() { tap "where to" && sleep 1 && adb shell input text "$1" && sleep 5; }
+
+walk() {
+  N=0
+  open_map 14; snap map
+  plan_to Lillehammer; snap search-typed
+  tap "Lillehammer,|Lillehammer" 3 || tap "Innlandet" 6
+  sleep 5; snap trip-first
+  sleep 40; snap trip-plan
+  adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*12/100)) 300; sleep 2; snap plan-tall
+  adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*25/100)) 500; sleep 1; snap plan-tall-2
+  adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*25/100)) 500; sleep 1; snap plan-tall-3
+  adb shell input keyevent KEYCODE_BACK; sleep 2; snap map-with-recent
+  tap "Map type"; snap map-type; tap "Map type"
+  # A long trip, with charging stops.
+  plan_to Trondheim; tap "Trondheim" 6; sleep 60; snap long-plan
+  tap "Trip options"; snap options; adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap "Add stop"; snap add-stop
+  adb shell input text "Hamar"; sleep 5; tap "Hamar," 3 || tap "Innlandet" 5; sleep 45; snap with-stop
+  adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*12/100)) 300; sleep 2; snap with-stop-tall
+  tap " kW" 5; snap stop-open
+  adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
+  open_map; tap "where to"; sleep 2; snap search-recent
+}
+PRE=phone-; W=1080; H=2400; adb shell wm size ${W}x$H; adb shell wm density 420; sleep 3; walk
+PRE=small-; W=1080; H=1920; adb shell wm size ${W}x$H; adb shell wm density 420; sleep 3
+N=0; open_map; snap map; plan_to Trondheim; tap "Trondheim" 6; sleep 50; snap plan
+PRE=tablet-; adb shell wm size 2560x1600; adb shell wm density 320; sleep 3
+N=0; open_map; snap map; plan_to Trondheim; snap search; tap "Trondheim" 6; sleep 50; snap plan
+adb shell wm size reset; adb shell wm density reset
+adb logcat -d -v brief AndroidRuntime:E '*:S' > "$OUT/crashes.txt" || true
+grep -q "$PKG" "$OUT/crashes.txt" && { cat "$OUT/crashes.txt"; exit 1; }
+exit 0
