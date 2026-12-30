@@ -118,7 +118,7 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
     var is3d by remember { mutableStateOf(false) }
     // Satellite pictures under the roads and names; the same choice as in the car.
     var satellite by remember { mutableStateOf(no.lionflow.app.car.CarMap.satellite(ctx)) }
-    var filter by remember { mutableStateOf("all") }
+    var filter by remember { mutableStateOf(if (vm.mapFast) "fast" else "all") }
     var selected by remember { mutableStateOf<Charger?>(null) }
     /** A charger along the planned route that was tapped on the map. */
     var selPlan by remember { mutableStateOf<String?>(null) }
@@ -242,10 +242,11 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                 val carLat = ui.status?.lat
                 val carLon = ui.status?.lon
                 val onCar = vm.mapOnCar && carLat != null && carLon != null
-                vm.mapOnCar = false
+                val fast = vm.mapFast
+                vm.mapOnCar = false; vm.mapFast = false
                 val center = if (onCar) LatLng(carLat!!, carLon!!)
                     else ui.myLat?.let { LatLng(it, ui.myLon ?: 0.0) } ?: carLat?.let { LatLng(it, carLon ?: 0.0) } ?: LatLng(59.91, 10.75)
-                m.cameraPosition = CameraPosition.Builder().target(center).zoom(if (onCar) 15.0 else 13.0).build()
+                m.cameraPosition = CameraPosition.Builder().target(center).zoom(if (fast) 11.0 else if (onCar) 15.0 else 13.0).build()
             }
             m.setStyle(Style.Builder().fromUri(styleUrl)) { st -> no.lionflow.app.ui.map.MapLook.apply(st, styleUrl == STYLE_DARK); styleLoaded = st }
         }
@@ -260,7 +261,7 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
     val planning = p.open && p.route != null
     val routeJson = remember(p.route) { p.route?.let { lineJson(it) } }
     val visible = if (planning) emptyList() else ui.chargers.filter { filter == "all" || it.maxKw >= 50 }
-    LaunchedEffect(styleLoaded, visible, ui.myLat, ui.status?.lat, is3d, satellite, c.isDark, routeJson, p.plan, p.chargers, planning) {
+    LaunchedEffect(styleLoaded, visible, ui.myLat, ui.status?.lat, is3d, satellite, c.isDark, routeJson, p.plan, p.chargers, p.networks, planning) {
         val st = styleLoaded ?: return@LaunchedEffect
         if (satellite && st.getLayer("lf-sat") == null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { no.lionflow.app.car.CarMap.checkSatellite(ctx) }
         try { updateLayers(ctx, st, visible, ui, c.accent, c.isDark, is3d, if (planning) routeJson else null, if (planning) p else null, satellite) } catch (_: Exception) { }
@@ -780,7 +781,7 @@ private fun updateLayers(ctx: Context, style: Style, chargers: List<Charger>, ui
     val stops = planner?.plan?.stops.orEmpty()
     val stopIds = stops.map { it.charger.id }.toSet()
     style.getSourceAs<GeoJsonSource>("lf-plan-ch-src")?.setGeoJson(FeatureCollection.fromFeatures(
-        if (route == null) emptyList() else planner?.chargers.orEmpty().filter { it.id !in stopIds }.map { ch ->
+        if (route == null) emptyList() else planner?.chargers.orEmpty().filter { it.id !in stopIds && planner?.wanted(it) != false }.map { ch ->
             Feature.fromGeometry(Point.fromLngLat(ch.lon, ch.lat)).apply {
                 addStringProperty("id", ch.id)
                 addStringProperty("icon", if (ch.kw >= 100) "lf-ch-fast" else "lf-ch")

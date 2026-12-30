@@ -38,13 +38,13 @@ object PlanStore {
 
     private fun charger(o: JSONObject) = PlanCharger(
         o.getString("id"), o.getString("n"), o.optString("op"), o.getDouble("la"), o.getDouble("lo"), o.getDouble("kw"), o.getInt("pts"),
-        o.getInt("i"), o.getDouble("km"), o.getDouble("off"), dbl(o, "price"), o.optString("cur"), if (o.has("free")) o.getInt("free") else null,
+        o.getInt("i"), o.getDouble("km"), o.getDouble("off"), dbl(o, "price"), o.optString("cur"), if (o.has("free")) o.getInt("free") else null, Networks.of(o.getString("n"), o.optString("op"), o.getDouble("la")),
     )
 
     fun plan(p: Plan) = JSONObject()
         .put("stops", JSONArray().apply { p.stops.forEach { s ->
             put(JSONObject().put("c", charger(s.charger)).put("a", s.arrivePct).put("l", s.leavePct).put("m", s.minutes).put("k", s.kwh)
-                .put("pin", s.pinned).put("at", s.atMin).apply { s.cost?.let { put("cost", it) } }
+                .put("pin", s.pinned).put("other", s.other).put("at", s.atMin).apply { s.cost?.let { put("cost", it) } }
                 .put("alt", JSONArray().apply { s.alternatives.forEach { put(charger(it)) } }))
         } })
         .put("arrive", p.arrivePct).put("drive", p.driveMin).put("charge", p.chargeMin).put("total", p.totalMin).put("km", p.totalKm)
@@ -57,7 +57,7 @@ object PlanStore {
             (0 until st.length()).map { i -> st.getJSONObject(i).let { s ->
                 val alt = s.optJSONArray("alt")
                 Stop(charger(s.getJSONObject("c")), s.getDouble("a"), s.getDouble("l"), s.getInt("m"), s.getDouble("k"), dbl(s, "cost"),
-                    s.optBoolean("pin"), s.getDouble("at"), if (alt == null) emptyList() else (0 until alt.length()).map { charger(alt.getJSONObject(it)) })
+                    s.optBoolean("pin"), s.getDouble("at"), if (alt == null) emptyList() else (0 until alt.length()).map { charger(alt.getJSONObject(it)) }, s.optBoolean("other"))
             } },
             o.getDouble("arrive"), o.getDouble("drive"), o.getInt("charge"), o.getDouble("total"), o.getDouble("km"), o.getBoolean("ok"),
             dbl(o, "fail"), dbl(o, "cost"), o.optString("cur"), o.optInt("unpriced"), darr(o.getJSONArray("soc")), o.optDouble("used", 0.0),

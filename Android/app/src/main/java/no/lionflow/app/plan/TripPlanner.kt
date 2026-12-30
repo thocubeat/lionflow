@@ -251,6 +251,8 @@ data class PlanCharger(
     val currency: String = "",
     /** Charge points free right now, when known. */
     val free: Int? = null,
+    /** Who runs it, by one name for each network (see [Networks]); "" = not known. */
+    val network: String = "",
 )
 
 /** A stop the user chose, or changed: where, and optionally how full to charge or how long to stay. */
@@ -268,6 +270,8 @@ data class Stop(
     /** Minutes after departure when the car gets here. */
     val atMin: Double,
     val alternatives: List<PlanCharger>,
+    /** Not one of the networks the user picked: none of those was within reach here. */
+    val other: Boolean = false,
 )
 
 data class Plan(
@@ -309,6 +313,8 @@ object TripPlanner {
     fun plan(
         route: RouteData, energy: DoubleArray, chargers: List<PlanCharger>, o: Options,
         edits: List<StopEdit>, excluded: Set<String>, model: Consumption.Model, preferred: Set<String> = emptySet(),
+        /** The chargers of the networks the user picked; null = all are fine. Others are only used where none of these gets the car on. */
+        only: Set<String>? = null,
     ): Plan {
         val n = route.size
         if (n < 2 || energy.size != n) return Plan(emptyList(), o.startPct, 0.0, 0, 0.0, 0.0, true, null, null, "", 0)
@@ -327,6 +333,13 @@ object TripPlanner {
         val pinnedIds = pins.map { it.first.id }.toSet()
         val used = HashSet<String>()
         val stops = ArrayList<Stop>()
+
+        /** With only some networks picked: whether the car, charged at [c], gets to one more of them, or to the goal. */
+        fun leadsOn(c: PlanCharger, goalKwh: Double, mine: Set<String>): Boolean {
+            val left = energy[c.idx] + (o.targetPct - o.minPct) / 100.0 * b
+            return goalKwh <= left || chargers.any { it.km > c.km + 8 && it.id in mine && it.id !in excluded && it.id !in used && energy[it.idx] + detourKwh(it) <= left }
+        }
+        val byPrice = compareBy<PlanCharger> { Networks.euros(it.price, it.currency) ?: Double.MAX_VALUE }.thenByDescending { score(it) }
 
         var soc = o.startPct
         var pos = 0
@@ -353,6 +366,7 @@ object TripPlanner {
 
             val c: PlanCharger
             val edit: StopEdit?
+            var other = false
             if (goalKwh <= budget + 1e-9 && (next?.first?.idx ?: (n - 1)) <= reach) {
                 if (next == null) break            // the destination is within reach
                 c = next.first; edit = next.second; pin++
@@ -365,11 +379,30 @@ object TripPlanner {
                     failKm = route.km[i]
                     break
                 }
-                val best = cands.maxByOrNull { score(it) }!!
-                // A charger by a stop on the way is the natural place to charge: it saves a separate stop,
-                // as long as it isn't far short of the best charger within reach.
-                val pref = cands.filter { it.id in preferred }.maxByOrNull { score(it) }
-                c = if (pref != null && pref.km >= best.km - 80) pref else best
+                fun pick(list: List<PlanCharger>): PlanCharger {
+                    val best = list.maxByOrNull { score(it) }!!
+                    // A charger by a stop on the way is the natural place to charge: it saves a separate stop,
+                    // as long as it isn't far short of the best charger within reach.
+                    val pref = list.filter { it.id in preferred }.maxByOrNull { score(it) }
+                    return if (pref != null && pref.km >= best.km - 80) pref else best
+                }
+                if (only == null) c = pick(cands)
+                else {
+                    val (mine, others) = cands.partition { it.id in only }
+                    val on = mine.filter { leadsOn(it, goalKwh, only) }
+                    val half = posKm + (route.km[reach] - posKm) * 0.5
+                    val far = if (mine.isEmpty()) null else pick(mine)
+                    c = when {
+                        on.isNotEmpty() -> pick(on)
+                        // None of them leads to the next one: one that is a good way on is still used, or there is nothing else.
+                        far != null && (far.km >= half || others.isEmpty()) -> far
+                        // The cheapest of the others that gets the car on to one of the user's own (or to the goal).
+                        else -> {
+                            other = true
+                            others.filter { leadsOn(it, goalKwh, only) }.ifEmpty { others.filter { it.km >= half } }.ifEmpty { others }.minWithOrNull(byPrice)!!
+                        }
+                    }
+                }
                 edit = null
             }
 
@@ -391,10 +424,16 @@ object TripPlanner {
             val kwh = (leave - arr) / 100 * b
             val leg = route.min[c.idx] - route.min[pos] + detourMin(c)
             clock += leg; drive += leg
+            val rest = within.filter { it.id != c.id && it.id !in pinnedIds && it.km < goalKm + 0.001 }
             stops += Stop(
                 charger = c, arrivePct = arr, leavePct = leave, minutes = Math.round(mins).toInt(), kwh = kwh,
                 cost = c.price?.let { it * kwh * LOSS }, pinned = edit != null, atMin = clock,
-                alternatives = within.filter { it.id != c.id && it.id !in pinnedIds && it.km < goalKm + 0.001 }.sortedByDescending { score(it) }.take(6),
+                alternatives = when {
+                    only == null -> rest.sortedByDescending { score(it) }
+                    other -> rest.sortedWith(byPrice)
+                    else -> rest.filter { it.id in only }.sortedByDescending { score(it) }.ifEmpty { rest.sortedWith(byPrice) }
+                }.take(6),
+                other = other,
             )
             used += c.id
             if (kwh > 0.01) clock += mins + PLUG_MIN

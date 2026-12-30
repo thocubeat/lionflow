@@ -405,15 +405,89 @@ private fun StopLine(dot: Color, up: Boolean, down: Boolean, name: String, onCli
 @Composable
 fun TripChoices(p: Planner, onOptions: () -> Unit, pad: PaddingValues = PaddingValues(0.dp)) {
     var pickTime by remember { mutableStateOf(false) }
+    var pickNetworks by remember { mutableStateOf(false) }
     val dep = p.departAt?.takeIf { it > System.currentTimeMillis() }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(pad), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Choice(LfIcons.Clock, leaveText(dep), "Leave at", dep != null) { pickTime = true }
         Choice(LfIcons.Sliders, L10n.tr("Trip options"), null, false, onOptions)
+        Choice(LfIcons.Plug, networkText(p.networks), "Charging networks", p.networks.isNotEmpty()) { pickNetworks = true }
         Choice(LfIcons.Loop, L10n.tr("Round trip"), null, p.roundTrip) { p.setRound(!p.roundTrip) }
         if (p.to != null && p.vias.size < 3) Choice(LfIcons.Plus, L10n.tr("Add stop"), null, false) { p.newVia() }
         if (p.plan != null) Choice(LfIcons.Refresh, L10n.tr("Plan again"), null, false) { p.go() }
     }
     if (pickTime) DepartPicker(dep, { p.setDepart(it); pickTime = false }, { pickTime = false })
+    if (pickNetworks) NetworkSheet(p) { pickNetworks = false }
+}
+
+/** "Ionity, Recharge", or "Ionity +2" when there are more; none picked: what the button is for. */
+private fun networkText(names: Set<String>): String {
+    val list = names.sorted()
+    return when (list.size) { 0 -> L10n.tr("Charging networks"); 1, 2 -> list.joinToString(", "); else -> "${list[0]} +${list.size - 1}" }
+}
+
+/** Which charging networks to use: a tick for each one along the route, with how many chargers it has there and its price. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun NetworkSheet(p: Planner, onClose: () -> Unit) {
+    val c = LocalLf.current
+    var picked by remember { mutableStateOf(p.networks) }
+    var all by remember { mutableStateOf(false) }
+    val rows = p.networkRows()
+    // What was picked before stays in sight, however few chargers it has here.
+    val shown = if (all) rows else rows.filterIndexed { i, r -> i < 12 || r.name in p.networks }
+    fun done() { p.pickNetworks(picked); onClose() }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = { done() }, containerColor = c.card, contentColor = c.text,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Charging networks", style = Type.stat, color = c.text)
+                Text("Only charge at the ones you tick. With none ticked, all are used.", style = Type.small, color = c.muted)
+            }
+            Column(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(20.dp)).background(c.raised).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                for (r in shown) {
+                    val on = r.name in picked
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Checkbox) { picked = if (on) picked - r.name else picked + r.name }
+                            .semantics { selected = on }.padding(start = 6.dp, end = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Checkbox(on, null, Modifier.padding(12.dp), colors = androidx.compose.material3.CheckboxDefaults.colors(
+                            checkedColor = c.accent, checkmarkColor = c.onAccent, uncheckedColor = c.muted))
+                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                            Plain(r.name, Type.body.copy(fontWeight = FontWeight.Medium), c.text)
+                            if (r.count > 0) Text("${r.count} along the route", style = Type.tiny, color = c.muted)
+                        }
+                        r.price?.let { Plain(String.format(Locale.US, "%.2f %s/kWh", it, r.currency), Type.small, c.text2) }
+                    }
+                }
+                if (shown.size < rows.size) Text("Show all (${rows.size})", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk,
+                    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { all = true }.padding(horizontal = 18.dp, vertical = 14.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (picked.isNotEmpty()) SecondaryButton("All networks", Modifier.weight(1f)) { picked = emptySet() }
+                PrimaryButton("Done", Modifier.weight(1f)) { done() }
+            }
+        }
+    }
+}
+
+/** The trip needs a network that wasn't picked: why, and what would make it work without. */
+@Composable
+private fun OtherNetworks(p: Planner) {
+    val c = LocalLf.current
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.raised).border(1.dp, c.orange, RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LfIcon(LfIcons.Plug, c.orangeInk, 18.dp)
+            Text("Not possible with only ${p.networks.sorted().joinToString(", ")}", style = Type.label, color = c.text)
+        }
+        Text("Where none of them is within reach, LionFlow uses the cheapest other charger that gets you on.", style = Type.small, color = c.text2)
+        p.networkTarget?.let { t -> SecondaryButton("Charge to $t % to use only yours", Modifier.fillMaxWidth()) { p.setTarget(t) } }
+    }
 }
 
 private fun leaveText(dep: Long?): String {
@@ -642,6 +716,7 @@ fun PlanDetails(p: Planner, s: AppSettings, onOptions: () -> Unit, onShow: (Doub
             SecondaryButton("Trip options", Modifier.fillMaxWidth(), onClick = onOptions)
         }
         if (plan.ok) PlanButtons(p, plan)
+        if (p.networks.isNotEmpty() && plan.stops.any { it.other }) OtherNetworks(p)
         BatteryLine(p, plan)
         if (p.alts.size > 1) AltChooser(p, s)
         if (p.ferryInfo.isNotEmpty()) FerryRows(p)
@@ -699,11 +774,11 @@ private fun BatteryLine(p: Planner, plan: Plan) {
                 if (st.charger.idx !in 0 until r.size) return@forEachIndexed
                 val rad = 9.dp.toPx()
                 val sx = x(st.charger.idx)
-                if (sx - before < 2 * rad) { drawCircle(c.accent, 4.dp.toPx(), Offset(sx, y(st.leavePct))); return@forEachIndexed }
+                if (sx - before < 2 * rad) { drawCircle(if (st.other) c.orange else c.accent, 4.dp.toPx(), Offset(sx, y(st.leavePct))); return@forEachIndexed }
                 before = sx
                 val at = Offset(x(st.charger.idx).coerceIn(rad, size.width - rad), y(st.leavePct).coerceIn(rad, size.height - rad))
-                drawCircle(c.raised, rad + 2.dp.toPx(), at); drawCircle(c.accent, rad, at)
-                val t = measurer.measure("${n + 1}", number)
+                drawCircle(c.raised, rad + 2.dp.toPx(), at); drawCircle(if (st.other) c.orange else c.accent, rad, at)
+                val t = measurer.measure("${n + 1}", if (st.other) number.copy(color = Color(0xFF0D0E10)) else number)
                 drawText(t, topLeft = Offset(at.x - t.size.width / 2f, at.y - t.size.height / 2f))
             }
         }
@@ -829,7 +904,8 @@ private fun ChargeLeg(n: Int, st: Stop, p: Planner, s: AppSettings, onShow: (Dou
     val arrive = st.arrivePct.roundToInt()
     val leave = st.leavePct.roundToInt()
     Leg(true, true, {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) { Plain("$n", Type.label.copy(fontSize = 14.sp), c.onAccent) }
+        // A network the user didn't pick stands out.
+        Box(Modifier.size(28.dp).clip(CircleShape).background(if (st.other) c.orange else c.accent), contentAlignment = Alignment.Center) { Plain("$n", Type.label.copy(fontSize = 14.sp), if (st.other) Color(0xFF0D0E10) else c.onAccent) }
     }, { open = !open }, "${st.minutes} min", open, {
         val cost = st.cost
         Plain(listOfNotNull(chargerLine(ch, s), if (cost != null) (if (cost > 0.5) "≈ " + money(cost, ch.currency) else null) else if (st.kwh > 0.01) L10n.tr("Price unknown") else null).joinToString(" · "),
@@ -856,6 +932,10 @@ private fun ChargeLeg(n: Int, st: Stop, p: Planner, s: AppSettings, onShow: (Dou
         Plain(ch.name, Type.label, c.text)
         Plain(listOfNotNull("$arrive % → $leave %", if (ch.kw > 0) "${ch.kw.roundToInt()} kW" else null,
             ch.free?.let { f -> if (ch.points >= f && ch.points > 0) L10n.tr("$f of ${ch.points} free") else L10n.tr("$f free") }).joinToString(" · "), Type.small, c.muted)
+        if (st.other) {
+            Text("Another network: none of yours is within reach here.", style = Type.tiny, color = c.orangeInk)
+            perKwh(ch)?.let { Plain(it, Type.tiny.copy(fontWeight = FontWeight.SemiBold), c.orangeInk) }
+        }
     }
 }
 

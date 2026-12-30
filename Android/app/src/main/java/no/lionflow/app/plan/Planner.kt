@@ -44,6 +44,13 @@ class Planner(
     var minPct by mutableStateOf(app.settings.raw("planMin").toIntOrNull()?.coerceIn(5, 50) ?: 20)
     var targetPct by mutableStateOf(app.settings.raw("planTarget").toIntOrNull()?.coerceIn(50, 100) ?: 80)
 
+    /** The charging networks to use, by name (see [Networks]); empty = all of them. */
+    var networks by mutableStateOf(app.settings.raw("planNetworks").split('\n').filter { it.isNotBlank() }.toSet())
+        private set
+    /** The "charge to" that would do with only the picked networks, when the plan had to use another one; else null. */
+    var networkTarget by mutableStateOf<Int?>(null)
+        private set
+
     var route by mutableStateOf<RouteData?>(null)
         private set
     var chargers by mutableStateOf<List<PlanCharger>>(emptyList())
@@ -289,7 +296,8 @@ class Planner(
     ): Pair<Plan, List<FerryInfo>> {
         ensureConditions(r)
         val energy = withContext(Dispatchers.Default) { r.energy(m.factor) }
-        val p = withContext(Dispatchers.Default) { TripPlanner.plan(r, energy, ch, o, ed, ex, m, prefer) }
+        val only = onlyOf(ch)
+        val p = withContext(Dispatchers.Default) { TripPlanner.plan(r, energy, ch, o, ed, ex, m, prefer, only) }
         // A charging stop right at a via stop is the same wait: count the overlap once.
         val overlap = vias.indices.sumOf { i ->
             val v = vias[i]; val st = stays.getOrElse(i) { 0 }
@@ -394,13 +402,29 @@ class Planner(
         return solve(r, o, m, chargers, edits + implicit, excluded, prefer, planVias, planStays)
     }
 
+    /** The chargers of the picked networks among [ch]; null when all networks are fine. */
+    private fun onlyOf(ch: List<PlanCharger>): Set<String>? = if (networks.isEmpty()) null else ch.filter { it.network in networks }.map { it.id }.toSet()
+
+    /** The car doesn't get there with what is known of the chargers, or only with a network that wasn't picked: worth looking for more. */
+    private fun short(p: Plan) = !p.ok || p.stops.any { it.other }
+
+    /** Fuller batteries reach further: the lowest "charge to" that makes the trip with only the picked networks, or null. */
+    private suspend fun targetForNetworks(r: RouteData, o: Options, m: Consumption.Model): Int? {
+        val only = onlyOf(chargers) ?: return null
+        val prefer = viaPlan().second
+        return withContext(Dispatchers.Default) {
+            val energy = r.energy(m.factor)
+            ((o.targetPct / 5 + 1) * 5..100 step 5).firstOrNull { t -> !short(TripPlanner.plan(r, energy, chargers, o.copy(targetPct = t), edits, excluded, m, prefer, only)) }
+        }
+    }
+
     private suspend fun compute() {
         val r = route ?: return
         val (o, m) = context()
         if (condFor === r) condJob?.let { runCatching { it.await() } }
         var res = solveHere(r, o, m)
         var changed = false
-        if (!res.first.ok && corridorFor !== r) {
+        if (short(res.first) && corridorFor !== r) {
             // The car can't make it in one go: look up the fast chargers along the way (once per route).
             busy = "Finding chargers along the route…"
             if (prefetchFor === r && prefetch != null) { corridorRaw = prefetch!!.await().getOrThrow(); corridorFull = prefetchFull }
@@ -420,12 +444,13 @@ class Planner(
             res = solveHere(r, o, m)
         }
         // Not enough with the chargers on the likely stretches: look at the whole route.
-        if (!res.first.ok && corridorFor === r && !corridorFull) {
+        if (short(res.first) && corridorFor === r && !corridorFull) {
             busy = "Finding more chargers…"
             corridorRaw = PlanApi.chargers(r, nobilKey()); corridorFull = true
             chargers = withContext(Dispatchers.Default) { place(corridorRaw + viaRaw, r) }
             res = solveHere(r, o, m)
         }
+        networkTarget = if (res.first.stops.any { it.other }) targetForNetworks(r, o, m) else null
         plan = res.first; ferryInfo = res.second
         alts = alts.mapIndexed { i, a -> if (i == altIndex) AltRoute(a.route, res.first, if (corridorFor === r) corridorRaw else null, corridorFull) else a }
     }
@@ -450,7 +475,7 @@ class Planner(
                     var raw = a.raw ?: fetches[i]?.let { (z, d) -> full = z == null; d.await() }
                     var ch = withContext(Dispatchers.Default) { place(raw.orEmpty(), a.route) }
                     var res = solve(a.route, o, m, ch, emptyList(), emptySet(), emptySet(), planVias, planStays)
-                    if (!res.first.ok && !full) {
+                    if (short(res.first) && !full) {
                         raw = kotlinx.coroutines.withTimeoutOrNull(25_000L) { PlanApi.chargers(a.route, nobilKey()) }; full = true
                         ch = withContext(Dispatchers.Default) { place(raw.orEmpty(), a.route) }
                         res = solve(a.route, o, m, ch, emptyList(), emptySet(), emptySet(), planVias, planStays)
@@ -587,6 +612,8 @@ class Planner(
         fun beats(a: Plan, b: Plan): Boolean = when {
             !b.ok -> a.ok
             !a.ok -> false
+            // With only some networks picked, the route that keeps to them comes first.
+            a.stops.count { it.other } != b.stops.count { it.other } -> a.stops.count { it.other } < b.stops.count { it.other }
             stops(a) != stops(b) -> stops(a) < stops(b)
             a.usedKwh < b.usedKwh * 0.92 -> true
             b.usedKwh < a.usedKwh * 0.92 -> false
@@ -687,15 +714,42 @@ class Planner(
             seen.getOrPut(cellKey(cy, cx)) { ArrayList() }.add(c)
             // A route within one country uses that country; across a border each stop is priced in its own country.
             val price = prices.find(priceCountry.ifBlank { Prices.countryAt(c.lat, c.lon) }, c.name + " " + c.operator, c.chargeTag)
+            val network = Networks.of(c.name, c.operator, c.lat)
             // A route that passes the same charger twice (a round trip on the same road) can use it both ways.
             passes.forEachIndexed { n, (idx, off) ->
-                out.add(PlanCharger(if (n == 0) c.id else "${c.id}@$n", c.name, c.operator, c.lat, c.lon, c.kw, c.points, idx, r.km[idx], off, price?.first, price?.second.orEmpty(), c.free))
+                out.add(PlanCharger(if (n == 0) c.id else "${c.id}@$n", c.name, c.operator, c.lat, c.lon, c.kw, c.points, idx, r.km[idx], off, price?.first, price?.second.orEmpty(), c.free, network))
             }
         }
         return out.sortedBy { it.km }
     }
 
     // ---------------- changes to the plan ----------------
+
+    /** One charging network along the route: how many of its chargers, and its lowest price there when known. */
+    class NetworkRow(val name: String, val count: Int, val price: Double?, val currency: String)
+
+    /** The networks to pick from: those along the route (most chargers first), and the picked ones that have none there. */
+    fun networkRows(): List<NetworkRow> {
+        val here = chargers.filter { it.network.isNotBlank() }.groupBy { it.network }.map { (n, list) ->
+            val best = list.filter { it.price != null }.minByOrNull { Networks.euros(it.price, it.currency)!! }
+            NetworkRow(n, list.map { it.id.substringBefore('@') }.distinct().size, best?.price, best?.currency.orEmpty())
+        }.sortedWith(compareByDescending<NetworkRow> { it.count }.thenBy { it.name })
+        val more = (networks + if (here.isEmpty()) Networks.usual(planFrom?.country?.ifBlank { null } ?: app.settings.value.country) else emptyList())
+            .filter { n -> here.none { it.name == n } }.map { NetworkRow(it, 0, null, "") }
+        return here + more
+    }
+
+    /** Charge only at these networks (none = all). */
+    fun pickNetworks(names: Set<String>) {
+        if (names == networks) return
+        networks = names
+        app.settings.setRaw("planNetworks", names.sorted().joinToString("\n"))
+        userPicked = false; autoPicked = false
+        staleAlts(); recompute()
+    }
+
+    /** Whether a charger is of a network the user wants to use. */
+    fun wanted(c: PlanCharger): Boolean = networks.isEmpty() || c.network in networks
 
     fun setStart(pct: Int?) { startPct = pct?.coerceIn(1, 100); staleAlts(); recompute() }
     fun setMin(pct: Int) { minPct = pct.coerceIn(5, 50); app.settings.setRaw("planMin", minPct.toString()); staleAlts(); recompute() }

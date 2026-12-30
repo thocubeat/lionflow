@@ -289,6 +289,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         setTab(Tab.Map)
     }
 
+    /** Set by [showFastChargers]: the map opens on the fast chargers around the car (read once by the map). */
+    var mapFast = false
+
+    /** The fast chargers around the car, on the map (from "Car not charging?"). */
+    fun showFastChargers() { planner.close(); mapFast = true; showCarOnMap() }
+
+    /** Why the car isn't charging, or null when nothing is wrong (see ChargeHelp). */
+    fun notCharging(st: VehicleStatus?, s: no.lionflow.app.data.AppSettings): no.lionflow.app.model.ChargeHelp.Why? {
+        if (st == null || isDemo) return null
+        return no.lionflow.app.model.ChargeHelp.why(st,
+            scheduled = no.lionflow.app.model.ChargePower.scheduledStart(st) != null,
+            heldAtLimit = no.lionflow.app.work.ChargeLimit.heldAtLimit(getApplication(), st),
+            outsideTimes = !no.lionflow.app.work.ChargeWindow.allowedNow(s),
+            low12v = no.lionflow.app.model.Battery12.reading(st.raw)?.let { no.lionflow.app.model.Battery12.isLow(it) } == true,
+            stuckMin = no.lionflow.app.model.ChargeHelp.stuckMinutes(no.lionflow.app.model.ChargePower.history(), st.updatedAtMillis))
+    }
+
+    /** What a workshop needs to look into a charging fault: the car's own words, the latest charging sessions and reports. No position or VIN. */
+    fun chargeReport(): String {
+        val st = _ui.value.status
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val sb = StringBuilder("Charging report from LionFlow, ${f.format(Date())}\n")
+        _ui.value.vehicle?.let { sb.append("${it.brand} · ${it.motorization} · model code ${it.vin.take(8)}\n") }
+        if (st != null) {
+            sb.append("Odometer ${st.odometerKm?.toInt() ?: "?"} km · battery ${st.batteryPct?.toInt() ?: "?"} % · battery health ${st.batteryHealthPct?.toInt()?.let { "$it %" } ?: "not reported"}\n")
+            sb.append("Car reported ${st.updatedAtMillis?.let { f.format(Date(it)) } ?: "?"}: status ${st.chargingStatus}, mode ${st.chargingMode}, plugged in ${st.plugged}\n")
+            sb.append("12 V battery ${no.lionflow.app.model.Battery12.reading(st.raw)?.let { no.lionflow.app.model.Battery12.label(it) } ?: "not reported"} · locked ${st.locked} · open ${st.openDoors.ifEmpty { listOf("nothing") }.joinToString(", ")}\n")
+        }
+        val sessions = no.lionflow.app.model.ChargeLog.sessions.value.sortedByDescending { it.start }.take(12)
+        if (sessions.isNotEmpty()) sb.append("\nLatest charging sessions:\n")
+        for (x in sessions) sb.append("${f.format(Date(x.start))} to ${f.format(Date(x.end))}: ${x.startPct.toInt()} % to ${x.endPct.toInt()} %, ${String.format(Locale.US, "%.1f", x.kwh)} kWh, ${when (x.mode) { "Quick" -> "DC (fast)"; "Slow" -> "AC"; else -> "kind not reported" }}${x.avgKw?.let { String.format(Locale.US, ", %.1f kW on average", it) } ?: ""}\n")
+        val hist = no.lionflow.app.model.ChargePower.history()
+        if (hist.isNotEmpty()) { sb.append("\nWhat the car reported (newest first):\n"); hist.forEach { sb.append(it).append('\n') } }
+        return scrub(sb.toString())
+    }
+
     /** Switch to another car on the account. Each car keeps its own name, charging log and range learning. */
     fun selectVehicle(v: no.lionflow.app.api.Vehicle) {
         val old = _ui.value.vehicle

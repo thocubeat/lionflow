@@ -85,6 +85,10 @@ fun ChargingScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean)
             LfIcon(LfIcons.Bolt, c.accentInk, 20.dp)
             Text(chargingLine(st, s), style = Type.small.copy(fontSize = 14.sp), color = c.okText)
         }
+        val why = remember(st, s) { vm.notCharging(st, s) }
+        var help by remember { mutableStateOf(false) }
+        if (why != null && st != null) NotChargingCard(vm, ui, s, st, why) { help = true }
+        if (help) ChargeHelpSheet(vm, ui, s, why) { help = false }
         TimeToTarget(ui, s)
         LfCard {
             DetailRow("Charging power", no.lionflow.app.model.ChargePower.powerLabel(st) ?: if (st?.isCharging == true) "Calculating…" else "—")
@@ -127,6 +131,8 @@ fun ChargingScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean)
             val start = st?.isCharging != true
             confirm(if (start) "Start charging now" else "Stop charging") { vm.charging(start) }
         }
+        if (why == null || onPurpose(why)) Text("Car not charging?", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk,
+            modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { help = true }.padding(vertical = 6.dp))
         Text(
             "Charging power is worked out by LionFlow (the car only reports range per hour): measured from the energy added between two car reports, or estimated from the time left until then. Scheduled start time is set in the car or in the MyPeugeot app; “Stop charging” works by turning the scheduled start on (the car then waits for that time). “Turn off” beside it lets the car charge as soon as it is plugged in again.",
             style = Type.tiny, color = c.muted,
