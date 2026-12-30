@@ -209,6 +209,31 @@ class CarNavigationTest {
         session.moveToState(Lifecycle.State.DESTROYED); idle()
     }
 
+    @Test fun theDriversDisplayTellsTheNextTurn() {
+        RoadHere.tiles = { _, _, _ -> null }
+        app.settings.update { it.copy(clusterBattery = true) }
+        open(Intent(Intent.ACTION_MAIN))
+        gps(0.0, 0.0, 0f)
+        Navigator.start(ctx, listOf(NavPoint("Oslo S", dest.first, dest.second))); gps(0.0, 5.0, 3f)
+        until("a route") { Navigator.state.value?.phase == Navigator.Phase.DRIVING }
+        val screen = ClusterScreen(ctx)
+        fun picture(name: String) { val b = Bitmap.createBitmap(540, 480, Bitmap.Config.ARGB_8888); screen.paint(Canvas(b), 540, 480, 160); FileOutputStream(File(out, "nav-cluster-$name.png")).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        gps(0.0, 400.0)
+        screen.model(SystemClock.elapsedRealtime()).turn!!.let {
+            assertEquals("500 m", "${it.distance} ${it.unit}"); assertEquals("|Dronning Eufemias gate", it.to.toString()); assertNotNull("the lanes", it.lanes); assertEquals(0.5f, it.near, 0.02f)
+        }
+        picture("turn")
+        gps(300.0, 900.0, bearing = 90f)
+        screen.model(SystemClock.elapsedRealtime()).let { m ->
+            assertEquals("|Dronning Eufemias gate", m.road.toString()); assertEquals("900 m", "${m.turn!!.distance} ${m.turn!!.unit}"); assertEquals("E6|", m.turn!!.to.toString()); assertEquals("Trondheim", m.turn!!.toward); assertNull(m.turn!!.lanes)
+        }
+        picture("roundabout")
+        app.settings.update { it.copy(clusterBattery = false) }
+        Navigator.stop(); idle(); Navigator.dropUnfinished(app)
+        assertEquals(emptyList<String>(), faults())
+        session.moveToState(Lifecycle.State.DESTROYED); idle()
+    }
+
     @Test fun theLiveMapNeedsNoDestination() {
         open(Intent(Intent.ACTION_MAIN))
         gps(0.0, 0.0, 0f)

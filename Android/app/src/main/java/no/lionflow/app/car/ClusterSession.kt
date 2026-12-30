@@ -29,17 +29,20 @@ import no.lionflow.app.car.ui.ClusterModel
 import no.lionflow.app.car.ui.ClusterPaint
 import no.lionflow.app.car.ui.Kit
 import no.lionflow.app.car.ui.Palette
+import no.lionflow.app.car.ui.RoadSign
 import no.lionflow.app.car.ui.Stage
+import no.lionflow.app.nav.NavShow
 import no.lionflow.app.nav.Navigator
 import no.lionflow.app.ui.fmtDistance
+import no.lionflow.app.ui.l10n.tr
 import kotlin.math.roundToInt
 
 /**
  * LionFlow on the driver's display behind the steering wheel (#48), for cars whose Android Auto lets navigation apps
  * show something there: the map around the car, with the route while navigating (the car itself adds the next turn).
- * With "Gauges on the driver's display" on in Settings it shows a live dial for charge, eco and power instead, with the
- * range from the owner's own driving and the battery (see [ClusterPaint]). Cars that don't offer it never ask for this
- * session, so nothing changes there.
+ * With "Next turn and range on the driver's display" on in Settings it shows the next turn, the road the car is on, the
+ * range from the owner's own driving and the average power instead (see [ClusterPaint]). Cars that don't offer it never
+ * ask for this session, so nothing changes there.
  */
 internal class ClusterSession : Session() {
     override fun onCreateScreen(intent: Intent): Screen = ClusterScreen(carContext)
@@ -51,24 +54,28 @@ internal class ClusterScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private val main = Handler(Looper.getMainLooper())
     private val icons = CarIcons(ctx)
     private val map = NavMap(ctx, lifecycleScope, { what, e -> log(what, e) }, { main.post { draw() } })
-    private val battery: Boolean get() = CarHub.app(carContext).settings.value.clusterBattery
+    private val roads = RoadHere(ctx, lifecycleScope, log = { what, e -> log(what, e) })
+    /** The next turn, the road, the range and the power instead of the map. */
+    private val signs: Boolean get() = CarHub.app(carContext).settings.value.clusterBattery
 
-    /** Drawn again while the screen is on: the needle and the map often as the car moves, else now and then. */
+    /** Drawn again while the screen is on: often as the car moves, else now and then. */
     private val tick = object : Runnable {
         override fun run() {
-            if (battery) {
+            val now = SystemClock.elapsedRealtime()
+            val moving = (Navigator.pos.value?.speed ?: CarHub.here.value?.speed?.toDouble() ?: 0.0) > 1.0
+            if (signs) {
                 listen(true)
-                val now = SystemClock.elapsedRealtime(); val moving = ease(now)
-                val s = slow(now)
-                // Nothing is drawn when nothing would look different. A slow phone gets fewer pictures, not a full hand.
-                val looks = "${(needle * 400).roundToInt()}|$said|$known|${s.range}|${s.from}|${s.pct?.toInt()}|${s.charging}|${s.clock}|${s.arrival}"
+                val s = Navigator.state.value
+                if (s?.testDrive == true) Navigator.pos.value?.speed?.let { CarHub.power.pretend(it, now) }
+                roads.look(here(), s?.progress?.let { s.route?.roadAt(it.along) } ?: "", now)
+                // Nothing is drawn when nothing would look different.
+                val m = model(now); val looks = looks(m)
                 if (looks != drawn) { drawn = looks; draw() }
-                main.postDelayed(this, if (moving) maxOf(50L, cost * 4) else 250L)
+                main.postDelayed(this, if (moving) maxOf(200L, cost * 4) else 500L)
                 return
             }
             listen(false); drawn = ""
             draw()
-            val moving = (Navigator.pos.value?.speed ?: CarHub.here.value?.speed?.toDouble() ?: 0.0) > 1.0
             main.postDelayed(this, if (moving) 150L else 2_000L)
         }
     }
@@ -123,7 +130,7 @@ internal class ClusterScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         if (!s.isValid || sc.width <= 0 || sc.height <= 0) return
         val began = SystemClock.elapsedRealtime()
         val c = try { s.lockCanvas(null) } catch (e: Exception) { log("couldn't draw", e); return }
-        try { if (battery) paint(c, sc.width, sc.height, sc.dpi) else paintMap(c, sc) } catch (e: Throwable) { log("drawing", e) }
+        try { if (signs) paint(c, sc.width, sc.height, sc.dpi) else paintMap(c, sc) } catch (e: Throwable) { log("drawing", e) }
         finally { try { s.unlockCanvasAndPost(c) } catch (_: Exception) { } }
         cost = SystemClock.elapsedRealtime() - began
     }
@@ -132,21 +139,20 @@ internal class ClusterScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
     private fun paintMap(c: Canvas, sc: SurfaceContainer) {
         val st = Stage(sc.width, sc.height, sc.dpi, visible, visible, 0, 0)
         val free = visible?.takeIf { it.width() > sc.width / 4 && it.height() > sc.height / 4 } ?: Rect(0, 0, sc.width, sc.height)
-        val here = Navigator.pos.value?.takeIf { Navigator.active } ?: CarHub.here.value?.let { l ->
-            Navigator.Pos(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing() && l.speed > 1.5f) l.bearing.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000L)
-        } ?: CarHub.status.value?.let { s -> s.lat?.let { la -> s.lon?.let { lo -> Navigator.Pos(la, lo, null, null, 50.0, 0L) } } }
+        val here = here() ?: CarHub.status.value?.let { s -> s.lat?.let { la -> s.lon?.let { lo -> Navigator.Pos(la, lo, null, null, 50.0, 0L) } } }
         map.draw(c, Kit(CarTheme.refresh(carContext), st, icons), RectF(0f, 0f, sc.width.toFloat(), sc.height.toFloat()), RectF(free), Navigator.state.value, here, false)
     }
 
-    // ---------------- the gauges ----------------
+    /** Where the car is now, as far as the phone tells. */
+    private fun here(): Navigator.Pos? = Navigator.pos.value?.takeIf { Navigator.active } ?: CarHub.here.value?.let { l ->
+        Navigator.Pos(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing() && l.speed > 1.5f) l.bearing.toDouble() else null, l.accuracy.toDouble(), l.elapsedRealtimeNanos / 1_000_000L)
+    }
+
+    // ---------------- the next turn, the road, the range and the power ----------------
 
     /** What changes slowly, worked out every other second. */
-    private class Slow(val range: String?, val unit: String, val from: String, val pct: Double?, val charging: Boolean, val clock: String, val arrival: String?, val regen: Boolean)
+    private class Slow(val range: String?, val unit: String, val from: String, val kw: String?, val kwFrom: String)
     private var slow: Slow? = null; private var slowAt = 0L
-
-    /** Where the needle is and what it says: both follow the car softly. */
-    private var needle = 0.0; private var kw = 0.0; private var known = false; private var easedAt = 0L
-    private var said: String? = null; private var saidAt = 0L
     private var drawn = ""
 
     /** The phone's barometer tells hills, so going down one isn't taken for using a lot. */
@@ -175,49 +181,59 @@ internal class ClusterScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
         val st = CarHub.status.value; val live = CarHub.live.value
         val fuel = st?.energyType == "Fuel"
         val pct = if (fuel) st?.fuelPct ?: st?.batteryPct else live.pct ?: st?.batteryPct
+        val miles = s.distanceUnit == "mi"
         val usable = st?.let { no.lionflow.app.model.ChargePower.usableKwh(it) } ?: 60.0
         CarHub.power.car(st?.energyType ?: "Electric", usable)
         // The range from the owner's own driving, as on the phone; the car's own until there are enough trips.
         val own = st?.let { no.lionflow.app.model.RealRange.estimate(CarHub.trips.value.orEmpty(), pct, it.energyType, usable)?.km }
         val km = own ?: if (fuel) st?.fuelRangeKm ?: st?.rangeKm else live.rangeKm ?: st?.rangeKm
         val text = fmtDistance(km ?: 0.0, s)
-        val nav = Navigator.state.value?.takeIf { it.active && it.progress != null }
-        val clock = java.text.SimpleDateFormat(no.lionflow.app.ui.l10n.TimeFmt.pattern("HH:mm"), no.lionflow.app.ui.l10n.L10n.locale)
-        return Slow(if (km == null) null else text.substringBeforeLast(' '), text.substringAfterLast(' '),
-            no.lionflow.app.ui.l10n.tr(if (own != null) "Your driving" else "Est. range"), pct, st?.isCharging == true, clock.format(java.util.Date()),
-            nav?.let { clock.format(java.util.Date(System.currentTimeMillis() + (it.secLeft * 1000).toLong())) + " · " + fmtDistance(it.progress!!.toEnd / 1000.0, s) },
-            regen = !fuel).also { slow = it }
+        // The average of the last kilometre or mile: what the car uses this very moment jumps about too much to be of use.
+        val kw = CarHub.power.average(if (miles) 1_609.344 else 1_000.0)?.roundToInt()
+        return Slow(if (km == null) null else text.substringBeforeLast(' '), text.substringAfterLast(' '), tr(if (own != null) "Your driving" else "Est. range"),
+            kw?.let { if (it < 0) "+${-it}" else "$it" }, tr(if (miles) "Average, last mile" else "Average, last km")).also { slow = it }
     }
 
-    /** Moves the needle on towards what the car does now. Returns whether it is still moving. */
-    private fun ease(now: Long): Boolean {
-        val s = Navigator.state.value
-        if (s?.testDrive == true) Navigator.pos.value?.speed?.let { CarHub.power.pretend(it, now) }
-        val dt = (now - easedAt).coerceIn(0L, 1_000L) / 1000.0; easedAt = now
-        val to = CarHub.power.kw(now)
-        known = to != null
-        val f = 1 - Math.exp(-dt / 0.20)
-        kw += ((to ?: 0.0) - kw) * f
-        val place = CarHub.power.place(kw)
-        val moved = Math.abs(place - needle)
-        needle = place
-        // The figure changes a few times a second at most, so it can be read.
-        if (!known) said = null else if (said == null || now - saidAt > 350) { said = "${Math.abs(kw).roundToInt()}"; saidAt = now }
-        return moved > 0.0005 || (to != null && Math.abs(to - kw) > 0.3)
+    /** A distance as a figure and its unit. */
+    private fun distance(m: Double, miles: Boolean): Pair<String, String> {
+        fun one(v: Double) = String.format(no.lionflow.app.ui.l10n.L10n.locale, "%.1f", v)
+        if (miles) {
+            val mi = m / 1609.344
+            return if (mi < 0.19) "${(m * 3.28084 / 50).roundToInt() * 50}" to "ft" else if (mi < 10) one(mi) to "mi" else "${mi.roundToInt()}" to "mi"
+        }
+        val r = NavShow.round(m)
+        return if (r < 1_000) "$r" to "m" else if (r < 10_000) one(r / 1000.0) to "km" else "${(m / 1000).roundToInt()}" to "km"
     }
 
-    private fun gauges(now: Long): ClusterModel {
-        val s = slow(now)
-        return ClusterModel(if (known) needle.toFloat() else null, said, s.range, s.unit, s.from, s.pct, s.charging, s.clock, s.arrival, s.regen)
+    internal fun model(now: Long): ClusterModel {
+        val s = slow(now); val miles = CarHub.app(carContext).settings.value.distanceUnit == "mi"
+        val nav = Navigator.state.value?.takeIf { it.phase == Navigator.Phase.DRIVING && !it.rerouting }
+        val p = nav?.progress; val step = nav?.step
+        val seen = roads.now
+        val turn = if (p == null || step == null) null else {
+            val (d, unit) = distance(p.toStep, miles)
+            val to = if (step.turn.arrives) RoadSign(emptyList(), nav.points.firstOrNull()?.name ?: "") else RoadSign.of(step.road).takeIf { !it.empty } ?: RoadSign(emptyList(), step.toward)
+            ClusterModel.Turning(d, unit, (1 - p.toStep / NEAR).toFloat().coerceIn(0f, 1f), to, if (step.turn.arrives) "" else listOf(step.exitNumber, step.toward).filter { it.isNotEmpty() }.joinToString(" · "),
+                { c, x, y, size, color -> TurnArt.paint(c, step, x, y, size, color) },
+                step.lanes.takeIf { it.size >= 2 && p.toStep < LANES }?.let { l -> { c, x, y, w, h, color -> TurnArt.paintLanes(c, l, x, y, w, h, color) } })
+        }
+        val road = seen.road?.let { RoadSign.of(it.ref, it.name) } ?: p?.let { RoadSign.of(nav.route?.roadAt(it.along) ?: "") }
+        val cross = if (Navigator.active) null else seen.next?.let { x -> ClusterModel.Crossing(tr("Next junction"), distance(x.metres, miles).let { "${it.first} ${it.second}" }, RoadSign.of(x.road.ref, x.road.name)) }
+        return ClusterModel(s.range, s.unit, s.from, s.kw, s.kwFrom, road, turn, cross)
     }
 
-    /** Where the needle is now, for the tests. */
-    internal val shown: Double get() = needle
+    private fun looks(m: ClusterModel) = "${m.range}|${m.unit}|${m.rangeFrom}|${m.kw}|${m.kwFrom}|${m.road}|${m.cross?.let { it.distance + it.road }}|" +
+        m.turn?.let { "${it.distance}|${it.unit}|${(it.near * 100).roundToInt()}|${it.to}|${it.toward}|${it.lanes != null}|${Navigator.state.value?.progress?.next}" }
 
     internal fun paint(c: Canvas, w: Int, h: Int, dpi: Int) {
         c.drawColor(Color.BLACK)
         val area = visible?.takeIf { it.width() > 0 && it.height() > 0 && it.right <= w && it.bottom <= h } ?: Rect(0, 0, w, h)
         val accent = try { CarHub.app(carContext).settings.value.accent } catch (_: Exception) { "lime" }
-        ClusterPaint.draw(c, Kit(Palette.DARK.withAccent(accent), Stage(w, h, dpi, visible, visible, 0, 0), icons), RectF(area), gauges(SystemClock.elapsedRealtime()))
+        ClusterPaint.draw(c, Kit(Palette.DARK.withAccent(accent), Stage(w, h, dpi, visible, visible, 0, 0), icons), RectF(area), model(SystemClock.elapsedRealtime()))
+    }
+
+    private companion object {
+        /** From here on (m) the line under the turn fills up, and the lanes show. */
+        const val NEAR = 1_000.0; const val LANES = 700.0
     }
 }
