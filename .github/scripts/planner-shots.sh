@@ -7,7 +7,10 @@ OUT=${1:-/tmp/planner}
 mkdir -p "$OUT"
 adb install -r "$APK"
 sleep 40
+adb shell settings put global hide_error_dialogs 1   # the emulator's own launcher sometimes hangs: its message would lie over everything
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
 adb shell input keyevent KEYCODE_ENTER
+adb shell am force-stop com.google.android.apps.nexuslauncher || true
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p || true; done
 adb emu geo fix 10.7522 59.9139
 
