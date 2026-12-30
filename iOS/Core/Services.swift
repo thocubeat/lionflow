@@ -201,7 +201,6 @@ enum OsmChargers {
         "https://overpass-api.de/api/interpreter",
         "https://overpass.private.coffee/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
-        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     ]
 
     /// Asks the servers one after the other until one answers with chargers. A server that refuses, is busy, can't

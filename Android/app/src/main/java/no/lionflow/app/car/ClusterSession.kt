@@ -76,7 +76,9 @@ internal class ClusterScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback {
             }
             listen(false); drawn = ""
             draw()
-            main.postDelayed(this, if (moving) 150L else 2_000L)
+            // While moving, as often as the phone can draw it without being kept busy (up to 20 pictures a second, as on the main screen),
+            // so the map glides along instead of jumping (#89).
+            main.postDelayed(this, if (moving) maxOf(50L, cost * 2) else 2_000L)
         }
     }
     /** How long one picture takes, in ms. */
