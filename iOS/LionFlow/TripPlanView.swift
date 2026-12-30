@@ -455,10 +455,10 @@ struct TripChoices: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Choice(icon: LfIcons.clock, text: leaveText, label: tr("Leave at") + " " + leaveText, on: dep != nil) { pickTime = true }
-                Choice(icon: "slider.horizontal.3", text: tr("Trip options"), action: onOptions)
-                Choice(icon: LfIcons.plug, text: networkText, label: tr("Charging networks") + " " + p.networks.sorted().joined(separator: ", "), on: !p.networks.isEmpty) { pickNetworks = true }
-                Choice(icon: "repeat", text: tr("Round trip"), on: p.roundTrip) { p.setRound(!p.roundTrip) }
                 if p.to != nil && p.vias.count < 3 { Choice(icon: LfIcons.plus, text: tr("Add stop")) { p.newVia() } }
+                Choice(icon: LfIcons.plug, text: networkText, label: tr("Charging networks") + " " + p.networks.sorted().joined(separator: ", "), on: !p.networks.isEmpty) { pickNetworks = true }
+                Choice(icon: "slider.horizontal.3", text: tr("Trip options"), action: onOptions)
+                Choice(icon: "repeat", text: tr("Round trip"), on: p.roundTrip) { p.setRound(!p.roundTrip) }
                 if p.plan != nil { Choice(icon: LfIcons.refresh, text: tr("Plan again")) { p.go() } }
             }
             .padding(.horizontal, 12)

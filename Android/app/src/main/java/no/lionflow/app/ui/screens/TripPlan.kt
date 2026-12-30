@@ -409,10 +409,10 @@ fun TripChoices(p: Planner, onOptions: () -> Unit, pad: PaddingValues = PaddingV
     val dep = p.departAt?.takeIf { it > System.currentTimeMillis() }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(pad), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Choice(LfIcons.Clock, leaveText(dep), "Leave at", dep != null) { pickTime = true }
-        Choice(LfIcons.Sliders, L10n.tr("Trip options"), null, false, onOptions)
-        Choice(LfIcons.Plug, networkText(p.networks), "Charging networks", p.networks.isNotEmpty()) { pickNetworks = true }
-        Choice(LfIcons.Loop, L10n.tr("Round trip"), null, p.roundTrip) { p.setRound(!p.roundTrip) }
         if (p.to != null && p.vias.size < 3) Choice(LfIcons.Plus, L10n.tr("Add stop"), null, false) { p.newVia() }
+        Choice(LfIcons.Plug, networkText(p.networks), "Charging networks", p.networks.isNotEmpty()) { pickNetworks = true }
+        Choice(LfIcons.Sliders, L10n.tr("Trip options"), null, false, onOptions)
+        Choice(LfIcons.Loop, L10n.tr("Round trip"), null, p.roundTrip) { p.setRound(!p.roundTrip) }
         if (p.plan != null) Choice(LfIcons.Refresh, L10n.tr("Plan again"), null, false) { p.go() }
     }
     if (pickTime) DepartPicker(dep, { p.setDepart(it); pickTime = false }, { pickTime = false })

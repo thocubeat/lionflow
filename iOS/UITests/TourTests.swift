@@ -571,15 +571,6 @@ final class TourTests: XCTestCase {
         guard texts("Arrive").firstMatch.waitForExistence(timeout: 75) else { return }
         Thread.sleep(forTimeInterval: 4.0)
         snap("plan-result")
-        // The options have a sheet of their own.
-        if buttons("Trip options").firstMatch.isHittable {
-            buttons("Trip options").firstMatch.tap()
-            Thread.sleep(forTimeInterval: 1.0)
-            snap("plan-options")
-            XCTAssertTrue(texts("Never below").firstMatch.waitForExistence(timeout: 5), "the trip options don't open")
-            app.buttons["Close"].firstMatch.tap()
-            Thread.sleep(forTimeInterval: 1.0)
-        }
         // Only the charging networks that are ticked: one is picked, and the trip is planned again with it.
         if buttons("Charging networks").firstMatch.isHittable {
             buttons("Charging networks").firstMatch.tap()
@@ -593,6 +584,19 @@ final class TourTests: XCTestCase {
             Thread.sleep(forTimeInterval: 4.0)
             snap("plan-one-network")
             alive("picking a charging network")
+        }
+        // The options have a sheet of their own.
+        if !buttons("Trip options").firstMatch.isHittable && buttons("Charging networks").firstMatch.isHittable {
+            buttons("Charging networks").firstMatch.swipeLeft()   // the row of choices goes on to the right
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        if buttons("Trip options").firstMatch.isHittable {
+            buttons("Trip options").firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1.0)
+            snap("plan-options")
+            XCTAssertTrue(texts("Never below").firstMatch.waitForExistence(timeout: 5), "the trip options don't open")
+            app.buttons["Close"].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1.0)
         }
         // The sheet goes up, and shows the stops and how the plan was worked out.
         let sheet = texts("Arrive").firstMatch
