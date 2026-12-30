@@ -87,7 +87,11 @@ class MainActivity : FragmentActivity(), Platform {
         // Used by the store-screenshot workflow: open demo mode on a given tab (never replaces a signed-in account).
         if (intent?.hasExtra("demo_tab") == true) {
             if (!vm.isDemo && vm.ui.value.phase == no.lionflow.app.ui.Phase.SignedOut) vm.startDemo(intent.getStringExtra("demo_kind") ?: "electric")
-            if (vm.isDemo && no.lionflow.app.BuildConfig.DEBUG) vm.hideDemoBanner = true
+            if (vm.isDemo && no.lionflow.app.BuildConfig.DEBUG) {
+                vm.hideDemoBanner = true
+                // The questions asked the first time would cover the pictures.
+                vm.settings.update { it.copy(routeDeclined = true, mapLocationAsked = true) }
+            }
             if (vm.isDemo) runCatching { no.lionflow.app.ui.Tab.valueOf(intent.getStringExtra("demo_tab") ?: "Home") }.getOrNull()?.let { vm.setTab(it) }
             intent.removeExtra("demo_tab")
             return

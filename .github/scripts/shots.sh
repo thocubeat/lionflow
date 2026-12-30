@@ -27,7 +27,7 @@ shoot() { # name size density orientation(0 portrait,1 landscape)
   sleep 3
   mkdir -p shots/$name
   adb shell am force-stop $PKG
-  for tab in ${SHOT_TABS:-Home Charging Climate Trips Service Settings}; do
+  for tab in ${SHOT_TABS:-Home Charging Climate Trips Reports Service Settings}; do
     adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
     adb shell am start -W -n $PKG/no.lionflow.app.MainActivity --es demo_tab $tab
     sleep 4

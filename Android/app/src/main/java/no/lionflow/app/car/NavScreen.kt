@@ -222,35 +222,37 @@ internal class NavScreen(ctx: CarContext, ui: CarUi, private val live: Boolean =
         map.draw(c, k, full, free, s, here(), true)
         if (map.overview || s == null && !live) return
 
-        // At the bottom left of the free part: the speed, and beside it the battery at the next stop.
-        val set = CarHub.app(carContext).settings.value
-        val mi = set.distanceUnit == "mi"
-        val sr = min(9.4f * u, min(free.width(), free.height()) * 0.14f)
-        val cx = free.left + 2.4f * u + sr; val cy = free.bottom - 3.4f * u - sr
-        val v = speed()
-        if (v != null) TripPaint.speedDial(c, k, cx, cy, sr, (v * (if (mi) 2.23694f else 3.6f)).roundToInt(), if (mi) "mph" else "km/h")
-        var y = cy - sr - 3.6f * u
-        fun chip(text: String, bg: Int, fg: Int) {
-            val t = k.text(3.4f, fg, Kit.medium)
-            val label = k.ellipsize(text, t, free.width() * 0.5f)
-            val w = t.measureText(label) + 3.8f * u
-            val box = RectF(free.left + 2.4f * u, y - 3.1f * u, free.left + 2.4f * u + w, y + 3.1f * u)
-            c.drawRoundRect(box, 3.1f * u, 3.1f * u, k.fill(bg))
-            t.textAlign = android.graphics.Paint.Align.LEFT
-            c.drawText(label, box.left + 1.9f * u, k.mid(t, box.centerY()), t)
-            y -= 7.4f * u
-        }
-        fun charge(pct: Double, text: String) = chip(text, if (pct < 10) pal.red else if (pct < 20) pal.orange else Kit.alpha(pal.card, 0.94f), if (pct < 20) 0xFF10140A.toInt() else pal.text)
+        val mi = CarHub.app(carContext).settings.value.distanceUnit == "mi"
+        val chips = ArrayList<Triple<String, Int, Int>>()
+        fun charge(pct: Double, text: String) { chips += Triple(text, if (pct < 10) pal.red else if (pct < 20) pal.orange else Kit.alpha(pal.card, 0.94f), if (pct < 20) 0xFF10140A.toInt() else pal.text) }
         battery()?.let { (at, pct) -> charge(pct, "≈ ${pct.coerceIn(0.0, 100.0).roundToInt()} % · ${at.name}") }
         level()?.let { (pct, text) -> charge(pct, text) }
-        if (s?.testDrive == true) chip(tr("Test drive"), pal.accent, pal.onAccent)
+        if (s?.testDrive == true) chips += Triple(tr("Test drive"), pal.accent, pal.onAccent)
+        corner(c, k, free, speed()?.let { (it * (if (mi) 2.23694f else 3.6f)).roundToInt() }, if (mi) "mph" else "km/h", chips)
     }
-
-    private fun min(a: Float, b: Float) = kotlin.math.min(a, b)
 
     override fun tapped(key: String) {}
 
     private companion object { const val LANES_M = 700.0 }
+}
+
+/** At the bottom left of the free part of the map: the speed, and above it the battery at the next stop ([chips]: text, colour, text colour). */
+internal fun corner(c: Canvas, k: Kit, free: RectF, speed: Int?, unit: String, chips: List<Triple<String, Int, Int>>) {
+    val u = k.u
+    val sr = minOf(9.4f * u, minOf(free.width(), free.height()) * 0.14f)
+    val cx = free.left + 2.4f * u + sr; val cy = free.bottom - 3.4f * u - sr
+    if (speed != null) TripPaint.speedDial(c, k, cx, cy, sr, speed, unit)
+    var y = cy - sr - 3.6f * u
+    for ((text, bg, fg) in chips) {
+        val t = k.text(3.4f, fg, Kit.medium)
+        val label = k.ellipsize(text, t, free.width() * 0.5f)
+        val w = t.measureText(label) + 3.8f * u
+        val box = RectF(free.left + 2.4f * u, y - 3.1f * u, free.left + 2.4f * u + w, y + 3.1f * u)
+        c.drawRoundRect(box, 3.1f * u, 3.1f * u, k.fill(bg))
+        t.textAlign = android.graphics.Paint.Align.LEFT
+        c.drawText(label, box.left + 1.9f * u, k.mid(t, box.centerY()), t)
+        y -= 7.4f * u
+    }
 }
 
 /** The choices while navigating: what to avoid, the map's look, and the next stop. */

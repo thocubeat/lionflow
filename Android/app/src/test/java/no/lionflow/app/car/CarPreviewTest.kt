@@ -318,6 +318,18 @@ class CarPreviewTest {
         shot("wide-petrol", 1200, 460, two, model(0.3f, "9", 55.0, regen = false)); shot("tall", 300, 500, RectF(0f, 0f, 300f, 500f), model(0.2f, "6"))
     }
 
+    /** For Google Play: a few screens in English, 16:9 and sharp, and what lies over the 3D world (on nothing). */
+    @Test fun store() {
+        val s = Scene("store", 1920, 1080, 240, Rect(0, 24, 1920, 1080))
+        shot("store-home", s, Palette.DARK, 0) { c, k, h -> HomePaint.draw(c, k, home(false), null, h) }
+        shot("store-home-charging", s, Palette.DARK, 0) { c, k, h -> HomePaint.draw(c, k, home(false, charging = true), null, h) }
+        shot("store-info", s, Palette.DARK, 0) { c, k, h -> InfoPaint.draw(c, k, info(false), null, h) }
+        shot("store-trip", s, Palette.DARK, 0) { c, k, h -> TripPaint.draw(c, k, trip(false, 150), null, h) }
+        for ((name, pal) in listOf("dark" to Palette.DARK, "light" to Palette.LIGHT)) shot("store-corner-$name", s, pal, 0) { c, k, _ ->
+            corner(c, k, RectF(0f, 24f, 1920f, 1080f), 50, "km/h", listOf(Triple("≈ 64 % · Oslo S", no.lionflow.app.car.ui.Kit.alpha(pal.card, 0.94f), pal.text)))
+        }
+    }
+
     @Test fun pictures() {
         for (s in scenes) {
             val hits = shot("home-${s.name}", s, Palette.DARK, 4) { c, k, h -> HomePaint.draw(c, k, home(true), null, h) }

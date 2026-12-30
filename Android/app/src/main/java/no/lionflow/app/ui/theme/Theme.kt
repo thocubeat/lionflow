@@ -7,12 +7,15 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 
 @Immutable
 data class LfColors(
@@ -111,6 +114,13 @@ fun LionFlowTheme(themePref: String, accent: String = "lime", content: @Composab
         primary = lf.meter, onPrimary = Color.White, background = lf.bg, surface = lf.card,
         onBackground = lf.text, onSurface = lf.text, surfaceVariant = lf.raised, outline = lf.line2,
     )
+    // The clock and the battery at the top of the phone follow the app's own look, which may differ from the phone's.
+    val view = LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w ->
+            WindowCompat.getInsetsController(w, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+        }
+    }
     CompositionLocalProvider(LocalLf provides lf) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
