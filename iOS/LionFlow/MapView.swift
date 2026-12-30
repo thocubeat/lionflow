@@ -551,7 +551,11 @@ private struct MapScreen: View {
             }
     }
 
-    private func sheetHeight(_ level: Int, _ full: CGFloat) -> CGFloat { level == 0 ? 152 : level == 1 ? full * 0.5 : full * 0.92 }
+    /** How tall the plan's sheet is at each of its three steps. Half way it leaves room for the route under the addresses. */
+    private func sheetHeight(_ level: Int, _ full: CGFloat) -> CGFloat {
+        if level == 0 { return 152 }
+        return level == 1 ? max(min(full * 0.5, full - headHeight - 200), 270) : full * 0.92
+    }
 
     private func screen(_ size: CGSize, _ safeTop: CGFloat) -> some View {
         let ui = model.ui
@@ -565,10 +569,10 @@ private struct MapScreen: View {
         let chargers = planning ? [] : (filter == "fast" ? ui.chargers.filter { $0.maxKw >= 50 } : ui.chargers)
         var car: CLLocationCoordinate2D? = nil
         if let lat = st?.lat, let lon = st?.lon { car = CLLocationCoordinate2D(latitude: lat, longitude: lon) }
-        let fit = UIEdgeInsets(top: wide ? 110 : safeTop + headHeight + 28, left: wide ? 430 : 36, bottom: wide ? 48 : size.height * 0.5 + 20, right: 66)
+        let fit = UIEdgeInsets(top: wide ? 110 : safeTop + headHeight + 24, left: wide ? 430 : 36, bottom: wide ? 48 : sheetHeight(1, size.height) + 20, right: 66)
         return ZStack(alignment: .topLeading) {
             CarMap(car: car, carHeading: st?.heading, carName: model.prefs.carName, chargers: chargers, showsUser: platform.locationAllowed, dark: c.isDark, focus: focus,
-                   covered: p.open ? (wide ? 0 : min(sheet, size.height * 0.5)) : cardHeight + 20, coveredTop: wide && p.open ? 12 : headHeight,
+                   covered: p.open ? (wide ? 0 : min(sheet, sheetHeight(1, size.height))) : cardHeight + 20, coveredTop: wide && p.open ? 12 : headHeight,
                    route: planning ? p.route : nil, pins: planning ? planPins() : [], fit: fit, onSelectPlan: { selPlan = $0; selected = nil; held = nil }, onDragVia: { p.dragStop($0, $1, $2) },
                    onRegion: { model.loadChargersInView($0, $1, $2, $3) }, satellite: satellite,
                    held: held.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }, onHold: hold) { sel in

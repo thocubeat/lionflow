@@ -38,7 +38,17 @@ private func clockOf(_ ms: Int64) -> String {
     return TimeFmt.hm(p.hour ?? 0, p.minute ?? 0)
 }
 
-@MainActor private func clockAt(_ p: Planner, _ minutes: Double) -> String { clockOf(p.departMillis() + Int64(minutes.roundToInt) * 60_000) }
+/** The time so many minutes after leaving, with the day when that is another day than the one of leaving. */
+@MainActor private func clockAt(_ p: Planner, _ minutes: Double) -> String {
+    let start = p.departMillis()
+    let at = start + Int64(minutes.roundToInt) * 60_000
+    let day = Date(timeIntervalSince1970: Double(at) / 1000)
+    if Calendar.current.isDate(day, inSameDayAs: Date(timeIntervalSince1970: Double(start) / 1000)) { return clockOf(at) }
+    let f = DateFormatter()
+    f.locale = L10n.locale
+    f.dateFormat = "EEE"
+    return f.string(from: day) + " " + clockOf(at)
+}
 
 /** A grey rounded box, the look of every group of rows in the planner. */
 private struct PlanBox<Content: View>: View {
@@ -706,7 +716,7 @@ struct PlanSummary: View {
                 HStack(alignment: .center) {
                     Plain(planDur(plan.totalMin)).font(LfType.display(28)).foregroundColor(c.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     if p.busy != nil { Busy() }
-                    else if plan.ok { T("Arrive " + clockAt(p, plan.totalMin + Double(p.farStay))).font(.system(size: 17, weight: .semibold)).foregroundColor(c.accentInk) }
+                    else if plan.ok { T("Arrive " + clockAt(p, plan.totalMin + Double(p.farStay))).font(.system(size: 17, weight: .semibold)).foregroundColor(c.accentInk).lineLimit(1) }
                 }
                 Plain(line(plan)).font(LfType.small).foregroundColor(c.muted).lineLimit(1)
                 if let busy = p.busy {
@@ -744,9 +754,9 @@ struct PlanDetails: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let e = p.error { T(e).font(LfType.small).foregroundColor(c.danger).ownHeight() }
                 if !plan.ok { cannot(plan) }
+                if plan.ok { PlanButtons(p: p, plan: plan) }
                 BatteryLine(p: p, plan: plan)
                 if p.alts.count > 1 { AltChooser(p: p) }
-                if plan.ok { PlanButtons(p: p, plan: plan) }
                 if !p.ferryInfo.isEmpty { FerryRows(p: p) }
                 StopList(p: p, plan: plan, onShow: onShow)
                 if p.changed { undo }
@@ -838,17 +848,29 @@ private struct BatteryLine: View {
             q.addLine(to: CGPoint(x: size.width, y: low))
         }
         let stops = Array(plan.stops.enumerated()).filter { $0.element.charger.idx >= 0 && $0.element.charger.idx < r.size }
+        // On a very long trip the stops lie close: one that would cover the number before it is a small dot.
+        var small = Set<Int>()
+        var before: CGFloat = -1000
+        for (n, st) in stops {
+            let x = at(st.charger.idx, 0).x
+            if x - before < 18 { small.insert(n) } else { before = x }
+        }
+        let dots = small
         return ZStack(alignment: .topLeading) {
             area.fill(LinearGradient(colors: [c.accentInk.opacity(0.32), c.accentInk.opacity(0.02)], startPoint: .top, endPoint: .bottom))
             dotted.stroke(c.danger.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
             line.stroke(c.accentInk, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             ForEach(stops, id: \.offset) { n, st in
                 let spot = at(st.charger.idx, st.leavePct)
-                Plain("\(n + 1)").font(.system(size: 11, weight: .bold)).foregroundColor(c.onAccent)
-                    .frame(width: 18, height: 18)
-                    .background(Circle().fill(c.accent))
-                    .overlay(Circle().strokeBorder(c.raised, lineWidth: 2).padding(-2))
-                    .position(x: min(max(spot.x, 9), size.width - 9), y: min(max(spot.y, 9), size.height - 9))
+                if dots.contains(n) {
+                    Circle().fill(c.accent).frame(width: 8, height: 8).position(spot)
+                } else {
+                    Plain("\(n + 1)").font(.system(size: 11, weight: .bold)).foregroundColor(c.onAccent)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(c.accent))
+                        .overlay(Circle().strokeBorder(c.raised, lineWidth: 2).padding(-2))
+                        .position(x: min(max(spot.x, 9), size.width - 9), y: min(max(spot.y, 9), size.height - 9))
+                }
             }
         }
     }
@@ -1163,10 +1185,10 @@ private struct ChargeLeg: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     action(LfIcons.map, "Show on map", c.accentInk) { onShow(ch.lat, ch.lon) }
-                    if !st.alternatives.isEmpty { action("arrow.left.arrow.right", others ? "Hide other chargers" : "Choose another charger", c.accentInk) { others.toggle() } }
                     action(LfIcons.close, "Remove this stop", c.danger) { p.removeStop(ch.id) }
                 }
             }
+            if !st.alternatives.isEmpty { action("arrow.left.arrow.right", others ? "Hide other chargers" : "Choose another charger", c.accentInk) { others.toggle() } }
             if others { ForEach(st.alternatives) { a in other(a) } }
         }
     }

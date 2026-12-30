@@ -355,7 +355,7 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
             b.include(LatLng(r.lat[r.size - 1], r.lon[r.size - 1]))
             fun px(dp: androidx.compose.ui.unit.Dp) = with(density) { dp.toPx() }.toInt()
             try {
-                m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), px(if (wide) 430.dp else 36.dp), px(if (wide) 110.dp else headH + 28.dp), px(72.dp), px(if (wide) 48.dp else fullH * 0.5f + 20.dp)), 900)
+                m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), px(if (wide) 430.dp else 36.dp), px(if (wide) 110.dp else headH + 24.dp), px(72.dp), px(if (wide) 48.dp else sheetHeight(1, fullH, headH) + 20.dp)), 900)
             } catch (_: Exception) {
                 try { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), px(40.dp)), 900) } catch (_: Exception) { }
             }
@@ -427,7 +427,7 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                 planPick, p.plan?.stops?.any { it.charger.id == planPick.id } == true, s, atBottom.onGloballyPositioned { footH = with(density) { it.size.height.toDp() } }.shadow(12.dp, card),
                 onAdd = { p.addStop(planPick.id); selPlan = null }, onRemove = { p.removeStop(planPick.id); selPlan = null }, onClose = { selPlan = null },
             )
-            sheetShows -> PlanSheet(p, s, Modifier.align(Alignment.BottomCenter), level, { level = it }, fullH, { showOptions = true }) { la, lo -> level = 0; showOnMap(la, lo) }
+            sheetShows -> PlanSheet(p, s, Modifier.align(Alignment.BottomCenter), level, { level = it }, { sheetHeight(it, fullH, headH) }, { showOptions = true }) { la, lo -> level = 0; showOnMap(la, lo) }
             tripOnMap -> PlanWaiting(p, atBottom.onGloballyPositioned { footH = with(density) { it.size.height.toDp() } }.shadow(12.dp, card).clip(card).background(c.card).border(1.dp, c.line, card).blockTouches().padding(18.dp))
             !p.open -> Column(
                 atBottom.onGloballyPositioned { footH = with(density) { it.size.height.toDp() } }.shadow(12.dp, card).clip(card).background(c.card).border(1.dp, c.line, card).blockTouches().padding(vertical = 14.dp),
@@ -463,7 +463,7 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
         // the zoom and north wait until its sheet is pulled down.
         if (!showSearch && !(sheetShows && level == 2)) {
             val top = if (p.open && wide) 12.dp else headH
-            val free = fullH - top - (if (sheetShows) sheetHeight(level, fullH) else footH + 24.dp)
+            val free = fullH - top - (if (sheetShows) sheetHeight(level, fullH, headH) else footH + 24.dp)
             if (free > 116.dp) MapControls(
                 Modifier.align(Alignment.TopEnd).then(if (p.open && wide) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier).padding(top = top, end = 12.dp),
                 all = free > 296.dp, type = showType, onType = { showType = !showType }, satellite = satellite, is3d = is3d, bearing = bearing,
@@ -506,17 +506,18 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
     }
 }
 
-/** How tall the plan's sheet is at each of its three steps. */
-private fun sheetHeight(level: Int, full: androidx.compose.ui.unit.Dp) = when (level) { 0 -> 152.dp; 1 -> full * 0.5f; else -> full * 0.92f }
+/** How tall the plan's sheet is at each of its three steps. Half way it leaves room for the route under the addresses ([head]). */
+private fun sheetHeight(level: Int, full: androidx.compose.ui.unit.Dp, head: androidx.compose.ui.unit.Dp) =
+    when (level) { 0 -> 152.dp; 1 -> minOf(full * 0.5f, full - head - 200.dp).coerceAtLeast(270.dp); else -> full * 0.92f }
 
 /** The plan as a sheet over the map: drag its top up or down, or tap it, to see more of the plan or more of the map. */
 @Composable
-private fun PlanSheet(p: Planner, s: AppSettings, modifier: Modifier, level: Int, onLevel: (Int) -> Unit, full: androidx.compose.ui.unit.Dp, onOptions: () -> Unit, onShow: (Double, Double) -> Unit) {
+private fun PlanSheet(p: Planner, s: AppSettings, modifier: Modifier, level: Int, onLevel: (Int) -> Unit, heightAt: (Int) -> androidx.compose.ui.unit.Dp, onOptions: () -> Unit, onShow: (Double, Double) -> Unit) {
     val c = LocalLf.current
     var drag by remember { mutableStateOf(0f) }
     val step = with(LocalDensity.current) { 24.dp.toPx() }
-    val far = with(LocalDensity.current) { (full * 0.45f).toPx() }
-    val tall by animateDpAsState(sheetHeight(level, full), label = "sheet")
+    val far = with(LocalDensity.current) { (heightAt(2) * 0.45f).toPx() }
+    val tall by animateDpAsState(heightAt(level), label = "sheet")
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     Column(modifier.fillMaxWidth().height(tall).shadow(18.dp, shape).clip(shape).background(c.card).blockTouches(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(

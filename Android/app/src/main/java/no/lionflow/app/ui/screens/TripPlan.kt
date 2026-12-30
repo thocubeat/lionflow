@@ -128,9 +128,12 @@ fun Modifier.blockTouches(): Modifier = this.pointerInput(Unit) { detectTapGestu
 
 fun placeName(p: Place): String = if (p.detail.isEmpty() && (p.name == "Car's position" || p.name == "My position" || p.name == "Where the car was")) L10n.tr(p.name) else p.name
 
+/** The time so many minutes after leaving, with the day when that is another day than the one of leaving. */
 private fun clockAt(p: Planner, minutes: Double): String {
-    val cal = java.util.Calendar.getInstance().apply { timeInMillis = p.departMillis(); add(java.util.Calendar.MINUTE, minutes.roundToInt()) }
-    return TimeFmt.hm(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
+    val cal = java.util.Calendar.getInstance().apply { timeInMillis = p.departMillis() }
+    val day = cal.get(java.util.Calendar.DAY_OF_YEAR)
+    cal.add(java.util.Calendar.MINUTE, minutes.roundToInt())
+    return (if (cal.get(java.util.Calendar.DAY_OF_YEAR) == day) "" else java.text.SimpleDateFormat("EEE ", L10n.locale).format(cal.time)) + TimeFmt.hm(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
 }
 
 /** "1 h 5 min · arrive 12:05" for a stop on the way. */
@@ -601,7 +604,7 @@ fun PlanSummary(p: Planner, s: AppSettings, modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Plain(dur(plan.totalMin), Type.stat.copy(fontSize = 28.sp), c.text, Modifier.weight(1f))
             if (p.busy != null) Busy()
-            else if (plan.ok) Text("Arrive " + clockAt(p, plan.totalMin + p.farStay), style = Type.label.copy(fontSize = 17.sp), color = c.accentInk)
+            else if (plan.ok) Text("Arrive " + clockAt(p, plan.totalMin + p.farStay), style = Type.label.copy(fontSize = 17.sp), color = c.accentInk, maxLines = 1)
         }
         val charging = plan.stops.count { it.kwh > 0.01 }
         Plain(
@@ -638,9 +641,9 @@ fun PlanDetails(p: Planner, s: AppSettings, onOptions: () -> Unit, onShow: (Doub
             )
             SecondaryButton("Trip options", Modifier.fillMaxWidth(), onClick = onOptions)
         }
+        if (plan.ok) PlanButtons(p, plan)
         BatteryLine(p, plan)
         if (p.alts.size > 1) AltChooser(p, s)
-        if (plan.ok) PlanButtons(p, plan)
         if (p.ferryInfo.isNotEmpty()) FerryRows(p)
         StopList(p, plan, s, onShow)
         if (p.changed) Row(
@@ -690,9 +693,14 @@ private fun BatteryLine(p: Planner, plan: Plan) {
             val low = y(p.minPct.toDouble())
             drawLine(c.danger.copy(alpha = 0.7f), Offset(0f, low), Offset(size.width, low), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx())))
             drawPath(line, c.accentInk, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            // On a very long trip the stops lie close: one that would cover the number before it is a small dot.
+            var before = -1000f
             plan.stops.forEachIndexed { n, st ->
                 if (st.charger.idx !in 0 until r.size) return@forEachIndexed
                 val rad = 9.dp.toPx()
+                val sx = x(st.charger.idx)
+                if (sx - before < 2 * rad) { drawCircle(c.accent, 4.dp.toPx(), Offset(sx, y(st.leavePct))); return@forEachIndexed }
+                before = sx
                 val at = Offset(x(st.charger.idx).coerceIn(rad, size.width - rad), y(st.leavePct).coerceIn(rad, size.height - rad))
                 drawCircle(c.raised, rad + 2.dp.toPx(), at); drawCircle(c.accent, rad, at)
                 val t = measurer.measure("${n + 1}", number)
@@ -835,9 +843,9 @@ private fun ChargeLeg(n: Int, st: Stop, p: Planner, s: AppSettings, onShow: (Dou
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StopAction(LfIcons.Map, "Show on map", c.accentInk) { onShow(ch.lat, ch.lon) }
-            if (st.alternatives.isNotEmpty()) StopAction(LfIcons.Swap, if (others) "Hide other chargers" else "Choose another charger", c.accentInk) { others = !others }
             StopAction(LfIcons.Close, "Remove this stop", c.danger) { p.removeStop(ch.id) }
         }
+        if (st.alternatives.isNotEmpty()) StopAction(LfIcons.Swap, if (others) "Hide other chargers" else "Choose another charger", c.accentInk) { others = !others }
         if (others) for (a in st.alternatives) Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.raised).clickable(role = Role.Button) { others = false; p.swapStop(ch.id, a.id) }.padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
