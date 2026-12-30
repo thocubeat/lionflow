@@ -260,7 +260,8 @@ enum PlanStore {
     private static func charger(_ o: JSONObject) -> PlanCharger {
         PlanCharger(id: o.optString("id"), name: o.optString("n"), operator: o.optString("op"), lat: o.optDouble("la", 0), lon: o.optDouble("lo", 0),
                     kw: o.optDouble("kw", 0), points: o.optInt("pts"), idx: o.optInt("i"), km: o.optDouble("km", 0), offKm: o.optDouble("off", 0),
-                    price: o.num("price"), currency: o.optString("cur"), free: o.has("free") ? o.optInt("free") : nil)
+                    price: o.num("price"), currency: o.optString("cur"), free: o.has("free") ? o.optInt("free") : nil,
+                    network: Networks.of(o.optString("n"), o.optString("op"), o.optDouble("la", 0)))
     }
 
     static func plan(_ p: Plan) -> JSONObject {
@@ -269,7 +270,7 @@ enum PlanStore {
             let alt = JSONArray()
             for a in s.alternatives { alt.put(charger(a)) }
             let o = JSONObject().put("c", charger(s.charger)).put("a", s.arrivePct).put("l", s.leavePct).put("m", s.minutes).put("k", s.kwh)
-                .put("pin", s.pinned).put("at", s.atMin).put("alt", alt)
+                .put("pin", s.pinned).put("other", s.other).put("at", s.atMin).put("alt", alt)
             if let c = s.cost { o.put("cost", c) }
             stops.put(o)
         }
@@ -285,7 +286,7 @@ enum PlanStore {
         guard let st = o.optJSONArray("stops") else { return nil }
         let stops = st.objects().map { s -> Stop in
             Stop(charger: charger(s.optJSONObject("c") ?? JSONObject()), arrivePct: s.optDouble("a", 0), leavePct: s.optDouble("l", 0), minutes: s.optInt("m"), kwh: s.optDouble("k", 0),
-                 cost: s.num("cost"), pinned: s.optBoolean("pin"), atMin: s.optDouble("at", 0), alternatives: (s.optJSONArray("alt")?.objects() ?? []).map { charger($0) })
+                 cost: s.num("cost"), pinned: s.optBoolean("pin"), atMin: s.optDouble("at", 0), alternatives: (s.optJSONArray("alt")?.objects() ?? []).map { charger($0) }, other: s.optBoolean("other"))
         }
         return Plan(stops: stops, arrivePct: o.optDouble("arrive", 0), driveMin: o.optDouble("drive", 0), chargeMin: o.optInt("charge"), totalMin: o.optDouble("total", 0),
                     totalKm: o.optDouble("km", 0), ok: o.optBoolean("ok"), failKm: o.num("fail"), cost: o.num("cost"), currency: o.optString("cur"), unpriced: o.optInt("unpriced"),

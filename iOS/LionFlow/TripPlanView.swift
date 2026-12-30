@@ -427,6 +427,17 @@ struct TripChoices: View {
     @Environment(\.lf) private var c
     let onOptions: () -> Void
     @State private var pickTime = false
+    @State private var pickNetworks = false
+
+    /** "Ionity, Recharge", or "Ionity +2" when there are more; none picked: what the button is for. */
+    private var networkText: String {
+        let list = p.networks.sorted()
+        switch list.count {
+        case 0: return tr("Charging networks")
+        case 1, 2: return list.joined(separator: ", ")
+        default: return "\(list[0]) +\(list.count - 1)"
+        }
+    }
 
     private var dep: Int64? { p.departAt.flatMap { $0 > nowMillis() ? $0 : nil } }
 
@@ -445,6 +456,7 @@ struct TripChoices: View {
             HStack(spacing: 8) {
                 Choice(icon: LfIcons.clock, text: leaveText, label: tr("Leave at") + " " + leaveText, on: dep != nil) { pickTime = true }
                 Choice(icon: "slider.horizontal.3", text: tr("Trip options"), action: onOptions)
+                Choice(icon: LfIcons.plug, text: networkText, label: tr("Charging networks") + " " + p.networks.sorted().joined(separator: ", "), on: !p.networks.isEmpty) { pickNetworks = true }
                 Choice(icon: "repeat", text: tr("Round trip"), on: p.roundTrip) { p.setRound(!p.roundTrip) }
                 if p.to != nil && p.vias.count < 3 { Choice(icon: LfIcons.plus, text: tr("Add stop")) { p.newVia() } }
                 if p.plan != nil { Choice(icon: LfIcons.refresh, text: tr("Plan again")) { p.go() } }
@@ -455,6 +467,102 @@ struct TripChoices: View {
         .sheet(isPresented: $pickTime) {
             DepartSheet(current: dep, onSet: { p.setDepart($0); pickTime = false }, onClose: { pickTime = false })
         }
+        .background(Color.clear.sheet(isPresented: $pickNetworks) { NetworkSheet(p: p) { pickNetworks = false } })
+    }
+}
+
+/** Which charging networks to use: a tick for each one along the route, with how many chargers it has there and its price. */
+private struct NetworkSheet: View {
+    @ObservedObject var p: Planner
+    @Environment(\.lf) private var c
+    let onClose: () -> Void
+    @State private var picked: Set<String>
+    @State private var all = false
+
+    init(p: Planner, onClose: @escaping () -> Void) {
+        self.p = p
+        self.onClose = onClose
+        _picked = State(initialValue: p.networks)
+    }
+
+    var body: some View {
+        let rows = p.networkRows()
+        // What was picked before stays in sight, however few chargers it has here.
+        let shown = all ? rows : rows.enumerated().filter { $0.offset < 12 || p.networks.contains($0.element.name) }.map { $0.element }
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                T("Charging networks").font(LfType.stat).foregroundColor(c.text)
+                T("Only charge at the ones you tick. With none ticked, all are used.").font(LfType.small).foregroundColor(c.muted).ownHeight()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 12)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(shown) { r in row(r) }
+                    if shown.count < rows.count {
+                        T("Show all (\(rows.count))").font(.system(size: 13, weight: .semibold)).foregroundColor(c.accentInk)
+                            .padding(.horizontal, 18).padding(.vertical, 14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .tap { all = true }
+                    }
+                }
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(c.raised))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+            }
+            HStack(spacing: 10) {
+                if !picked.isEmpty { SecondaryButton("All networks") { picked = [] } }
+                PrimaryButton("Done") { onClose() }
+            }
+            .padding(16)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(c.card.ignoresSafeArea())
+        // Also when the sheet is pulled down.
+        .onDisappear { p.pickNetworks(picked) }
+    }
+
+    private func row(_ r: Planner.NetworkRow) -> some View {
+        let on = picked.contains(r.name)
+        return Button(action: { if on { picked.remove(r.name) } else { picked.insert(r.name) } }) {
+            HStack(spacing: 14) {
+                LfIcon(on ? "checkmark.square.fill" : "square", on ? c.accentInk : c.muted, 21)
+                VStack(alignment: .leading, spacing: 1) {
+                    Plain(r.name).font(.system(size: 15, weight: .medium)).foregroundColor(c.text).lineLimit(1)
+                    if r.count > 0 { T("\(r.count) along the route").font(LfType.tiny).foregroundColor(c.muted) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let price = r.price { Plain(Fmt.fixed(price, 2) + " " + r.currency + "/kWh").font(LfType.small).foregroundColor(c.text2) }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 6)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(LfPress())
+        .accessibilityLabel(Text(verbatim: r.name))
+        .accessibilityAddTraits(on ? [.isSelected] : [])
+    }
+}
+
+/** The trip needs a network that wasn't picked: why, and what would make it work without. */
+private struct OtherNetworks: View {
+    @ObservedObject var p: Planner
+    @Environment(\.lf) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                LfIcon(LfIcons.plug, c.orangeInk, 17)
+                T("Not possible with only \(p.networks.sorted().joined(separator: ", "))").font(LfType.label).foregroundColor(c.text).ownHeight()
+            }
+            T("Where none of them is within reach, LionFlow uses the cheapest other charger that gets you on.").font(LfType.small).foregroundColor(c.text2).ownHeight()
+            if let t = p.networkTarget { SecondaryButton("Charge to \(t) % to use only yours") { p.setTarget(t) } }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(c.raised))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(c.orange, lineWidth: 1))
     }
 }
 
@@ -755,6 +863,7 @@ struct PlanDetails: View {
                 if let e = p.error { T(e).font(LfType.small).foregroundColor(c.danger).ownHeight() }
                 if !plan.ok { cannot(plan) }
                 if plan.ok { PlanButtons(p: p, plan: plan) }
+                if !p.networks.isEmpty && plan.stops.contains(where: { $0.other }) { OtherNetworks(p: p) }
                 BatteryLine(p: p, plan: plan)
                 if p.alts.count > 1 { AltChooser(p: p) }
                 if !p.ferryInfo.isEmpty { FerryRows(p: p) }
@@ -863,11 +972,11 @@ private struct BatteryLine: View {
             ForEach(stops, id: \.offset) { n, st in
                 let spot = at(st.charger.idx, st.leavePct)
                 if dots.contains(n) {
-                    Circle().fill(c.accent).frame(width: 8, height: 8).position(spot)
+                    Circle().fill(st.other ? c.orange : c.accent).frame(width: 8, height: 8).position(spot)
                 } else {
-                    Plain("\(n + 1)").font(.system(size: 11, weight: .bold)).foregroundColor(c.onAccent)
+                    Plain("\(n + 1)").font(.system(size: 11, weight: .bold)).foregroundColor(st.other ? Color(hex: 0xFF0D0E10) : c.onAccent)
                         .frame(width: 18, height: 18)
-                        .background(Circle().fill(c.accent))
+                        .background(Circle().fill(st.other ? c.orange : c.accent))
                         .overlay(Circle().strokeBorder(c.raised, lineWidth: 2).padding(-2))
                         .position(x: min(max(spot.x, 9), size.width - 9), y: min(max(spot.y, 9), size.height - 9))
                 }
@@ -1161,11 +1270,19 @@ private struct ChargeLeg: View {
 
     var body: some View {
         Leg(up: true, down: true, end: "\(st.minutes) min", onClick: { open.toggle() }, node: {
-            Plain("\(n)").font(.system(size: 14, weight: .semibold)).foregroundColor(c.onAccent).frame(width: 28, height: 28).background(Circle().fill(c.accent))
+            // A network the user didn't pick stands out.
+            Plain("\(n)").font(.system(size: 14, weight: .semibold)).foregroundColor(st.other ? Color(hex: 0xFF0D0E10) : c.onAccent)
+                .frame(width: 28, height: 28).background(Circle().fill(st.other ? c.orange : c.accent))
         }) {
             VStack(alignment: .leading, spacing: 1) {
                 Plain(st.charger.name).font(LfType.label).foregroundColor(c.text).lineLimit(1)
                 Plain(line).font(LfType.small).foregroundColor(c.muted).lineLimit(1)
+                if st.other {
+                    T("Another network: none of yours is within reach here.").font(LfType.tiny).foregroundColor(c.orangeInk).ownHeight()
+                    if let price = st.charger.price {
+                        Plain(Fmt.fixed(price, 2) + " " + st.charger.currency + "/kWh").font(.system(size: 12, weight: .semibold)).foregroundColor(c.orangeInk)
+                    }
+                }
             }
         } more: {
             if open { opened.padding(.bottom, 12) }

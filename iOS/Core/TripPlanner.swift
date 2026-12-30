@@ -285,6 +285,8 @@ struct PlanCharger: Equatable, Identifiable {
     var currency: String = ""
     /** Charge points free right now, when known. */
     var free: Int? = nil
+    /** Who runs it, by one name for each network (see Networks); "" = not known. */
+    var network: String = ""
 }
 
 /** A stop the user chose, or changed: where, and optionally how full to charge or how long to stay. */
@@ -306,6 +308,8 @@ struct Stop: Equatable {
     /** Minutes after departure when the car gets here. */
     var atMin: Double
     var alternatives: [PlanCharger]
+    /** Not one of the networks the user picked: none of those was within reach here. */
+    var other = false
 }
 
 struct Plan: Equatable {
@@ -344,8 +348,10 @@ enum TripPlanner {
     /** Energy lost between the charger's meter and the battery. */
     private static let loss = 1.07
 
+    /// - only: the chargers of the networks the user picked; nil = all are fine. Others are only used where none of these gets the car on.
     static func plan(_ route: RouteData, _ energy: [Double], _ chargers: [PlanCharger], _ o: PlanOptions,
-                     _ edits: [StopEdit], _ excluded: Set<String>, _ model: Consumption.Model, _ preferred: Set<String> = []) -> Plan {
+                     _ edits: [StopEdit], _ excluded: Set<String>, _ model: Consumption.Model, _ preferred: Set<String> = [],
+                     only: Set<String>? = nil) -> Plan {
         let n = route.size
         if n < 2 || energy.count != n {
             return Plan(stops: [], arrivePct: o.startPct, driveMin: 0.0, chargeMin: 0, totalMin: 0.0, totalKm: 0.0, ok: true, failKm: nil, cost: nil, currency: "", unpriced: 0)
@@ -376,6 +382,28 @@ enum TripPlanner {
         var used = Set<String>()
         var stops: [Stop] = []
 
+        /** With only some networks picked: whether the car, charged at `c`, gets to one more of them, or to the goal. */
+        func leadsOn(_ c: PlanCharger, _ goalKwh: Double, _ mine: Set<String>) -> Bool {
+            let left = energy[c.idx] + Double(o.targetPct - o.minPct) / 100.0 * b
+            if goalKwh <= left { return true }
+            return chargers.contains { d in
+                d.km > c.km + 8 && mine.contains(d.id) && !excluded.contains(d.id) && !used.contains(d.id) && energy[d.idx] + detourKwh(d) <= left
+            }
+        }
+        func cheaper(_ x: PlanCharger, _ y: PlanCharger) -> Bool {
+            let px = Networks.euros(x.price, x.currency) ?? Double.greatestFiniteMagnitude
+            let py = Networks.euros(y.price, y.currency) ?? Double.greatestFiniteMagnitude
+            return px != py ? px < py : score(x) > score(y)
+        }
+        /** The best of a list that isn't empty. */
+        func pick(_ list: [PlanCharger]) -> PlanCharger {
+            let top = best(list) ?? list[0]
+            // A charger by a stop on the way is the natural place to charge: it saves a separate stop,
+            // as long as it isn't far short of the best charger within reach.
+            if let pref = best(list.filter { preferred.contains($0.id) }), pref.km >= top.km - 80 { return pref }
+            return top
+        }
+
         var soc = o.startPct
         var pos = 0
         var clock = 0.0
@@ -403,21 +431,37 @@ enum TripPlanner {
 
             let c: PlanCharger
             let edit: StopEdit?
+            var other = false
             if goalKwh <= budget + 1e-9 && (next?.0.idx ?? (n - 1)) <= reach {
                 guard let nx = next else { break }            // the destination is within reach
                 c = nx.0; edit = nx.1; pin += 1
             } else {
                 let cands = within.filter { !pinnedIds.contains($0.id) && $0.km < goalKm - 5 }
-                guard let top = best(cands) else {
+                if cands.isEmpty {
                     ok = false
                     var i = pos
                     while i < n - 1 && energy[i + 1] <= budget { i += 1 }
                     failKm = route.km[i]
                     break
                 }
-                // A charger by a stop on the way is the natural place to charge: it saves a separate stop,
-                // as long as it isn't far short of the best charger within reach.
-                if let pref = best(cands.filter { preferred.contains($0.id) }), pref.km >= top.km - 80 { c = pref } else { c = top }
+                if let only = only {
+                    let mine = cands.filter { only.contains($0.id) }
+                    let others = cands.filter { !only.contains($0.id) }
+                    let on = mine.filter { leadsOn($0, goalKwh, only) }
+                    let half = posKm + (route.km[reach] - posKm) * 0.5
+                    let far: PlanCharger? = mine.isEmpty ? nil : pick(mine)
+                    if !on.isEmpty { c = pick(on) }
+                    // None of them leads to the next one: one that is a good way on is still used, or there is nothing else.
+                    else if let far = far, far.km >= half || others.isEmpty { c = far }
+                    else {
+                        // The cheapest of the others that gets the car on to one of the user's own (or to the goal).
+                        other = true
+                        var use = others.filter { leadsOn($0, goalKwh, only) }
+                        if use.isEmpty { use = others.filter { $0.km >= half } }
+                        if use.isEmpty { use = others }
+                        c = stableSorted(use) { cheaper($0, $1) }[0]
+                    }
+                } else { c = pick(cands) }
                 edit = nil
             }
 
@@ -438,9 +482,15 @@ enum TripPlanner {
             let kwh = (leave - arr) / 100 * b
             let leg = route.min[c.idx] - route.min[pos] + detourMin(c)
             clock += leg; drive += leg
-            let alternatives = Array(stableSorted(within.filter { $0.id != c.id && !pinnedIds.contains($0.id) && $0.km < goalKm + 0.001 }) { score($0) > score($1) }.prefix(6))
+            let rest = within.filter { $0.id != c.id && !pinnedIds.contains($0.id) && $0.km < goalKm + 0.001 }
+            var choices: [PlanCharger]
+            if other { choices = stableSorted(rest) { cheaper($0, $1) } }
+            else if let only = only {
+                choices = stableSorted(rest.filter { only.contains($0.id) }) { score($0) > score($1) }
+                if choices.isEmpty { choices = stableSorted(rest) { cheaper($0, $1) } }
+            } else { choices = stableSorted(rest) { score($0) > score($1) } }
             stops.append(Stop(charger: c, arrivePct: arr, leavePct: leave, minutes: Int((mins + 0.5).rounded(.down)), kwh: kwh,
-                              cost: c.price.map { $0 * kwh * loss }, pinned: edit != nil, atMin: clock, alternatives: alternatives))
+                              cost: c.price.map { $0 * kwh * loss }, pinned: edit != nil, atMin: clock, alternatives: Array(choices.prefix(6)), other: other))
             used.insert(c.id)
             if kwh > 0.01 { clock += mins + plugMin }
             soc = leave

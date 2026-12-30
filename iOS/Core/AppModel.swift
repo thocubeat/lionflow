@@ -260,6 +260,49 @@ final class AppModel: ObservableObject {
         return AppModel.scrub(sb)
     }
 
+    /// Set by `showFastChargers`: the map opens on the fast chargers around the car (read once by the map).
+    var mapFast = false
+
+    /** The fast chargers around the car, on the map (from "Car not charging?"). */
+    func showFastChargers() { planner.close(); mapFast = true; setTab(.map) }
+
+    /** Why the car isn't charging, or nil when nothing is wrong (see ChargeHelp). */
+    func notCharging(_ st: VehicleStatus?) -> ChargeHelp.Why? {
+        guard let st = st, !isDemo else { return nil }
+        let ws = ChargeTimes.windows(prefs)
+        return ChargeHelp.why(st, scheduled: ChargePower.scheduledStart(st) != nil, heldAtLimit: heldAtLimit(st),
+                              outsideTimes: !ws.isEmpty && !ChargeTimes.inside(ChargeTimes.minutesNow(), ChargeTimes.dayNow(), ws),
+                              low12v: Battery12.reading(st.raw).map { Battery12.isLow($0) } ?? false,
+                              stuck: ChargeHelp.stuckMinutes(ChargePower.history(), st.updatedAtMillis))
+    }
+
+    /// What a workshop needs to look into a charging fault: the car's own words, the latest charging sessions and
+    /// reports. No position or VIN.
+    func chargeReport() -> String {
+        func whole(_ v: Double?) -> String { v.map { String(JSONValue.javaInt($0)) } ?? "?" }
+        var sb = "Charging report from LionFlow, \(AppModel.stamp(nowMillis()))\n"
+        if let v = ui.vehicle { sb += "\(v.brand) · \(v.motorization) · model code \(v.vin.prefix(8))\n" }
+        if let st = ui.status {
+            let health = st.batteryHealthPct.map { "\(whole($0)) %" } ?? "not reported"
+            sb += "Odometer \(whole(st.odometerKm)) km · battery \(whole(st.batteryPct)) % · battery health \(health)\n"
+            let at = st.updatedAtMillis.map { AppModel.stamp($0) } ?? "?"
+            sb += "Car reported \(at): status \(st.chargingStatus ?? "?"), mode \(st.chargingMode ?? "?"), plugged in \(st.plugged)\n"
+            let small = Battery12.reading(st.raw).map { Battery12.label($0) } ?? "not reported"
+            let open = st.openDoors.isEmpty ? "nothing" : st.openDoors.joined(separator: ", ")
+            sb += "12 V battery \(small) · locked \(st.locked.map { String($0) } ?? "?") · open \(open)\n"
+        }
+        let latest = stableSorted(ChargeLog.sessions) { $0.start > $1.start }.prefix(12)
+        if !latest.isEmpty { sb += "\nLatest charging sessions:\n" }
+        for x in latest {
+            let kind = x.mode == "Quick" ? "DC (fast)" : x.mode == "Slow" ? "AC" : "kind not reported"
+            let power = x.avgKw.map { ", " + Fmt.fixed($0, 1) + " kW on average" } ?? ""
+            sb += "\(AppModel.stamp(x.start)) to \(AppModel.stamp(x.end)): \(whole(x.startPct)) % to \(whole(x.endPct)) %, \(Fmt.fixed(x.kwh, 1)) kWh, \(kind)\(power)\n"
+        }
+        let hist = ChargePower.history()
+        if !hist.isEmpty { sb += "\nWhat the car reported (newest first):\n" + hist.joined(separator: "\n") + "\n" }
+        return AppModel.scrub(sb)
+    }
+
     /** Blanks anything that could point to a person or place: coordinates, VINs, e-mails, ids and tokens. */
     static func scrub(_ text: String) -> String {
         let rules: [(String, String)] = [

@@ -91,7 +91,9 @@ private struct PlanPinData: Equatable {
     var number = 0
     var chargerId: String? = nil
     var title = ""
-    var key: String { "\(kind)|\(number)|\(chargerId ?? "")|\(lat),\(lon)" }
+    /** A charging stop of a network the user didn't pick. */
+    var other = false
+    var key: String { "\(other)|\(kind)|\(number)|\(chargerId ?? "")|\(lat),\(lon)" }
 }
 
 private final class PlanPin: NSObject, MKAnnotation {
@@ -225,7 +227,12 @@ private struct CarMap: UIViewRepresentable {
                 }
                 let line = MKPolyline(coordinates: coords, count: coords.count)
                 map.addOverlay(line, level: .aboveRoads)
+                // `fit` is the whole room to leave: the margins below are for Apple's logo and compass, and would count on top of it.
+                map.insetsLayoutMarginsFromSafeArea = false
+                map.layoutMargins = .zero
                 map.setVisibleMapRect(line.boundingMapRect, edgePadding: fit, animated: true)
+                map.insetsLayoutMarginsFromSafeArea = true
+                map.layoutMargins = margins
             }
         }
 
@@ -314,7 +321,7 @@ private struct CarMap: UIViewRepresentable {
                     view?.glyphImage = UIImage(systemName: "flag.fill")
                     view?.glyphTintColor = UIColor.white
                 case .stop:
-                    view?.markerTintColor = Coordinator.lime
+                    view?.markerTintColor = pin.data.other ? Coordinator.amber : Coordinator.lime
                     view?.glyphText = "\(pin.data.number)"
                     view?.zPriority = .max
                 case .charger:
@@ -443,6 +450,11 @@ private struct MapScreen: View {
 
     private func start() {
         let ui = model.ui
+        if model.mapFast {
+            model.mapFast = false
+            filter = "fast"
+            if let lat = ui.status?.lat ?? ui.myLat, let lon = ui.status?.lon ?? ui.myLon { go(lat, lon, 0.25) }
+        }
         if focus == nil {
             if let st = ui.status, let lat = st.lat, let lon = st.lon {
                 go(lat, lon, 0.045)
@@ -520,10 +532,10 @@ private struct MapScreen: View {
         var stopIds = Set<String>()
         for (i, s) in stops.enumerated() {
             stopIds.insert(s.charger.id)
-            out.append(PlanPinData(kind: .stop, lat: s.charger.lat, lon: s.charger.lon, number: i + 1, chargerId: s.charger.id, title: s.charger.name))
+            out.append(PlanPinData(kind: .stop, lat: s.charger.lat, lon: s.charger.lon, number: i + 1, chargerId: s.charger.id, title: s.charger.name, other: s.other))
         }
         // The other fast chargers near the route: tap one to charge there instead. A long route has hundreds; show an even pick.
-        let others = p.chargers.filter { !stopIds.contains($0.id) }
+        let others = p.chargers.filter { !stopIds.contains($0.id) && p.wanted($0) }
         let step = max(1, others.count / 150)
         for (i, ch) in others.enumerated() where i % step == 0 {
             out.append(PlanPinData(kind: .charger, lat: ch.lat, lon: ch.lon, chargerId: ch.id, title: ch.name))
@@ -554,7 +566,7 @@ private struct MapScreen: View {
     /** How tall the plan's sheet is at each of its three steps. Half way it leaves room for the route under the addresses. */
     private func sheetHeight(_ level: Int, _ full: CGFloat) -> CGFloat {
         if level == 0 { return 152 }
-        return level == 1 ? max(min(full * 0.5, full - headHeight - 200), 270) : full * 0.92
+        return level == 1 ? max(min(full * 0.5, full - headHeight - 200), 270) : full - 6   // all of it covers the addresses too
     }
 
     private func screen(_ size: CGSize, _ safeTop: CGFloat) -> some View {

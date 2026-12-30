@@ -19,6 +19,9 @@ struct ChargingView: View {
     @Environment(\.lf) private var c
     @Environment(\.confirm) private var confirm
     @State private var pickStart = false
+    /** "Car not charging?" is open, and whether the map with the fast chargers comes after it. */
+    @State private var help = false
+    @State private var toMap = false
     let wide: Bool
 
     var body: some View {
@@ -39,14 +42,27 @@ struct ChargingView: View {
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(c.okBg))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(c.okLine, lineWidth: 1))
-                TimeToTarget()
+                let why = model.notCharging(st)
+                Group {
+                    if let why = why, let st = st { NotChargingCard(st: st, why: why) { help = true } }
+                    TimeToTarget()
+                }
                 details(ui, st, s)
-                if model.remoteReady { chargeButton(ui, st) }
+                Group {
+                    if model.remoteReady { chargeButton(ui, st) }
+                    if why?.onPurpose != false {
+                        T("Car not charging?").font(.system(size: 13, weight: .semibold)).foregroundColor(c.accentInk).padding(.vertical, 6)
+                            .tap { help = true }
+                    }
+                }
                 T("Charging power is worked out by LionFlow (the car only reports range per hour): measured from the energy added between two car reports, or estimated from the time left until then. Scheduled start time is set in the car or in the MyPeugeot app; “Stop charging” works by turning the scheduled start on (the car then waits for that time). “Turn off” beside it lets the car charge as soon as it is plugged in again.")
                     .font(LfType.tiny).foregroundColor(c.muted)
                 if model.remoteReady { CarLimitCard() } else { RemoteSetupHint() }
                 ChargeLogSection()
             }
+        }
+        .sheet(isPresented: $help, onDismiss: { if toMap { toMap = false; model.showFastChargers() } }) {
+            ChargeHelpSheet(why: model.notCharging(model.ui.status), onMap: { toMap = true; help = false }, onClose: { help = false })
         }
     }
 

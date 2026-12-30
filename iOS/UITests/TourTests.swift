@@ -243,10 +243,15 @@ final class TourTests: XCTestCase {
         // Hold a finger on the map: a pin lands there, with a card that takes you there. The close button puts it away.
         let map = app.maps.firstMatch
         if map.exists {
-            map.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.45)).press(forDuration: 1.2)
-            Thread.sleep(forTimeInterval: 1.5)
+            // A finger that lands on a pin picks that pin instead (the chargers aren't in the same place every time): a few spots.
+            var held = false
+            for (x, y) in [(0.35, 0.45), (0.6, 0.35), (0.25, 0.3), (0.5, 0.55)] where !held {
+                map.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).press(forDuration: 1.2)
+                held = buttons("Navigate").firstMatch.waitForExistence(timeout: 5)
+            }
+            Thread.sleep(forTimeInterval: 1.0)
             snap("map-held")
-            XCTAssertTrue(buttons("Navigate").firstMatch.waitForExistence(timeout: 5), "holding the map shows no way to go there")
+            XCTAssertTrue(held, "holding the map shows no way to go there")
             alive("holding the map")
         }
     }
@@ -575,6 +580,20 @@ final class TourTests: XCTestCase {
             app.buttons["Close"].firstMatch.tap()
             Thread.sleep(forTimeInterval: 1.0)
         }
+        // Only the charging networks that are ticked: one is picked, and the trip is planned again with it.
+        if buttons("Charging networks").firstMatch.isHittable {
+            buttons("Charging networks").firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1.0)
+            snap("plan-networks")
+            let one = buttons("Ionity").firstMatch
+            XCTAssertTrue(one.waitForExistence(timeout: 5), "the charging networks don't open")
+            if one.exists { one.tap() }
+            snap("plan-networks-picked")
+            app.buttons["Done"].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 4.0)
+            snap("plan-one-network")
+            alive("picking a charging network")
+        }
         // The sheet goes up, and shows the stops and how the plan was worked out.
         let sheet = texts("Arrive").firstMatch
         if sheet.isHittable {
@@ -593,6 +612,27 @@ final class TourTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.0)
         snap("plan-search-latest")
         alive("the latest places")
+    }
+
+    /// "Car not charging?" on the Battery page: what to try, in order, and the fast chargers on the map after it.
+    func test16CarNotCharging() {
+        demo("Charging")
+        guard tap("Car not charging?") else {
+            snap("MISSING-car-not-charging")
+            XCTFail("no \"Car not charging?\" on the Battery page")
+            return
+        }
+        see("Check the plug")
+        snap("charge-help")
+        app.swipeUp(velocity: .slow)
+        Thread.sleep(forTimeInterval: 0.8)
+        snap("charge-help-2")
+        let onMap = buttons("Fast chargers on the map").firstMatch
+        XCTAssertTrue(onMap.waitForExistence(timeout: 5), "the help has no way to the fast chargers")
+        if onMap.isHittable { onMap.tap() }
+        Thread.sleep(forTimeInterval: 5.0)
+        snap("charge-help-map")
+        alive("the fast chargers on the map")
     }
 
     // MARK: Reports

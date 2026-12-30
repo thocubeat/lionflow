@@ -13,7 +13,7 @@ enum Backup {
     /// The app's own values, by the name they are saved under (see SettingsStore and Planner).
     static let keys: Set<String> = [
         "serviceHistory", "tripTags", "tripEdits", "importedTrips", "pendingPrograms", "accounts", "activeAccount",
-        "planMin", "planTarget", "planSaved", "planRecent",
+        "planMin", "planTarget", "planNetworks", "planSaved", "planRecent",
     ]
     /// And everything whose name starts with one of these: each car's name, mild-hybrid answer, "seen plugged in"
     /// and photo; the charging log and what else is kept per car in the same store ("log."); the garage door's

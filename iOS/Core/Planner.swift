@@ -25,6 +25,10 @@ final class Planner: ObservableObject {
     @Published var startPct: Int? = nil
     @Published var minPct: Int
     @Published var targetPct: Int
+    /** The charging networks to use, by name (see Networks); empty = all of them. */
+    @Published private(set) var networks: Set<String> = []
+    /** The "charge to" that would do with only the picked networks, when the plan had to use another one; else nil. */
+    @Published private(set) var networkTarget: Int? = nil
 
     @Published private(set) var route: RouteData? = nil
     @Published private(set) var chargers: [PlanCharger] = []
@@ -107,6 +111,7 @@ final class Planner: ObservableObject {
         minPct = min(max(Int(settings.raw("planMin")) ?? 20, 5), 50)
         targetPct = min(max(Int(settings.raw("planTarget")) ?? 80, 50), 100)
         if let kw = Int(settings.raw("planKw")), kw >= 20, kw <= 350 { userKw = kw }
+        networks = Set(settings.raw("planNetworks").components(separatedBy: "\n").filter { !$0.isEmpty })
         saved = loadPlaces("planSaved")
         recent = loadPlaces("planRecent")
     }
@@ -291,9 +296,10 @@ final class Planner: ObservableObject {
                        _ prefer: Set<String>, _ vias: [Place], _ stays: [Int]) async throws -> (Plan, [FerryInfo]) {
         await ensureConditions(r)
         try Task.checkCancellation()
+        let only = onlyOf(ch)
         let worked = await Task.detached(priority: .userInitiated) { () -> ([Double], Plan) in
             let e = r.energy(m.factor)
-            return (e, TripPlanner.plan(r, e, ch, o, ed, ex, m, prefer))
+            return (e, TripPlanner.plan(r, e, ch, o, ed, ex, m, prefer, only: only))
         }.value
         try Task.checkCancellation()
         let energy = worked.0
@@ -407,6 +413,32 @@ final class Planner: ObservableObject {
         try await solve(r, o, m, chargers, edits, excluded, viaPrefer(), planVias, planStays)
     }
 
+    /** The chargers of the picked networks among `ch`; nil when all networks are fine. */
+    private func onlyOf(_ ch: [PlanCharger]) -> Set<String>? {
+        networks.isEmpty ? nil : Set(ch.filter { networks.contains($0.network) }.map { $0.id })
+    }
+
+    /** The car doesn't get there with what is known of the chargers, or only with a network that wasn't picked: worth looking for more. */
+    nonisolated private static func short(_ p: Plan) -> Bool { !p.ok || p.stops.contains { $0.other } }
+
+    /** Fuller batteries reach further: the lowest "charge to" that makes the trip with only the picked networks, or nil. */
+    private func targetForNetworks(_ r: RouteData, _ o: PlanOptions, _ m: Consumption.Model) async -> Int? {
+        guard let only = onlyOf(chargers) else { return nil }
+        let ch = chargers, ed = edits, ex = excluded
+        let prefer = viaPrefer()
+        return await Task.detached(priority: .userInitiated) { () -> Int? in
+            let energy = r.energy(m.factor)
+            var t = (o.targetPct / 5 + 1) * 5
+            while t <= 100 {
+                var fuller = o
+                fuller.targetPct = t
+                if !Planner.short(TripPlanner.plan(r, energy, ch, fuller, ed, ex, m, prefer, only: only)) { return t }
+                t += 5
+            }
+            return nil
+        }.value
+    }
+
     private func compute() async throws {
         guard let r = route else { return }
         let (o, m) = context()
@@ -414,7 +446,7 @@ final class Planner: ObservableObject {
         try Task.checkCancellation()
         var res = try await solveHere(r, o, m)
         var changed = false
-        if !res.0.ok && corridorFor !== r {
+        if Planner.short(res.0) && corridorFor !== r {
             // The car can't make it in one go: look up the fast chargers along the way (once per route).
             busy = "Finding chargers along the route…"
             let raw: [RawCharger]
@@ -445,7 +477,7 @@ final class Planner: ObservableObject {
             res = try await solveHere(r, o, m)
         }
         // Not enough with the chargers on the likely stretches: look at the whole route.
-        if !res.0.ok && corridorFor === r && !corridorFull {
+        if Planner.short(res.0) && corridorFor === r && !corridorFull {
             busy = "Finding more chargers…"
             let raw = try await PlanApi.chargers(r)
             try Task.checkCancellation()
@@ -453,6 +485,10 @@ final class Planner: ObservableObject {
             chargers = place(corridorRaw + viaRaw, r)
             res = try await solveHere(r, o, m)
         }
+        var target: Int? = nil
+        if res.0.stops.contains(where: { $0.other }) { target = await targetForNetworks(r, o, m) }
+        try Task.checkCancellation()
+        networkTarget = target
         plan = res.0
         ferryInfo = res.1
         let done = AltRoute(route: r, plan: res.0, raw: corridorFor === r ? corridorRaw : nil, full: corridorFull)
@@ -485,7 +521,7 @@ final class Planner: ObservableObject {
                     if raw == nil, let f = fetches[i] { full = f.full; raw = await f.job.value }
                     try Task.checkCancellation()
                     var res = try await self.solve(a.route, o, m, self.place(raw ?? [], a.route), [], [], [], self.planVias, self.planStays)
-                    if !res.0.ok && !full {
+                    if Planner.short(res.0) && !full {
                         let road = a.route
                         raw = await withTimeoutOrNil(25_000) { try await PlanApi.chargers(road) }
                         full = true
@@ -604,7 +640,7 @@ final class Planner: ObservableObject {
             return FerryInfo(ferry: f, waitMin: o.optInt("w"), departMs: d > 0 ? d : nil)
         }
         edits = []; excluded = []
-        route = r; plan = pl
+        route = r; plan = pl; networkTarget = nil
         planFrom = start ?? from
         planTo = full.optJSONObject("planTo").map { PlanStore.place($0) }
         planRound = round; planVias = pVias; planStays = pStays
@@ -634,6 +670,9 @@ final class Planner: ObservableObject {
         func beats(_ a: Plan, _ b: Plan) -> Bool {
             if !b.ok { return a.ok }
             if !a.ok { return false }
+            // With only some networks picked, the route that keeps to them comes first.
+            let oa = a.stops.filter { $0.other }.count, ob = b.stops.filter { $0.other }.count
+            if oa != ob { return oa < ob }
             if stops(a) != stops(b) { return stops(a) < stops(b) }
             if a.usedKwh < b.usedKwh * 0.92 { return true }
             if b.usedKwh < a.usedKwh * 0.92 { return false }
@@ -730,16 +769,56 @@ final class Planner: ObservableObject {
             seen[cellKey(cy, cx), default: []].append(c)
             // A route within one country uses that country; across a border each stop is priced in its own country.
             let price = prices.find(priceCountry.isEmpty ? Prices.countryAt(c.lat, c.lon) : priceCountry, c.name + " " + c.operator, c.chargeTag)
+            let network = Networks.of(c.name, c.operator, c.lat)
             // A route that passes the same charger twice (a round trip on the same road) can use it both ways.
             for (n, hit) in hits.enumerated() {
                 out.append(PlanCharger(id: n == 0 ? c.id : "\(c.id)@\(n)", name: c.name, operator: c.operator, lat: c.lat, lon: c.lon, kw: c.kw, points: c.points,
-                                       idx: hit.0, km: r.km[hit.0], offKm: hit.1, price: price?.0, currency: price?.1 ?? "", free: c.free))
+                                       idx: hit.0, km: r.km[hit.0], offKm: hit.1, price: price?.0, currency: price?.1 ?? "", free: c.free, network: network))
             }
         }
         return stableSorted(out) { $0.km < $1.km }
     }
 
     // ---------------- changes to the plan ----------------
+
+    /** One charging network along the route: how many of its chargers, and its lowest price there when known. */
+    struct NetworkRow: Identifiable, Equatable {
+        let name: String
+        let count: Int
+        let price: Double?
+        let currency: String
+        var id: String { name }
+    }
+
+    /** The networks to pick from: those along the route (most chargers first), and the picked ones that have none there. */
+    func networkRows() -> [NetworkRow] {
+        var here: [NetworkRow] = []
+        for (name, list) in Dictionary(grouping: chargers.filter { !$0.network.isEmpty }, by: { $0.network }) {
+            let priced = list.filter { $0.price != nil }
+            let best = priced.min { (Networks.euros($0.price, $0.currency) ?? 0) < (Networks.euros($1.price, $1.currency) ?? 0) }
+            let count = Set(list.map { $0.id.components(separatedBy: "@")[0] }).count
+            here.append(NetworkRow(name: name, count: count, price: best?.price, currency: best?.currency ?? ""))
+        }
+        here.sort { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
+        var more = networks.sorted()
+        if here.isEmpty {
+            let land = planFrom?.country ?? ""
+            for n in Networks.usual(land.isEmpty ? settings.value.country : land) where !more.contains(n) { more.append(n) }
+        }
+        return here + more.filter { n in !here.contains { $0.name == n } }.map { NetworkRow(name: $0, count: 0, price: nil, currency: "") }
+    }
+
+    /** Charge only at these networks (none = all). */
+    func pickNetworks(_ names: Set<String>) {
+        if names == networks { return }
+        networks = names
+        settings.setRaw("planNetworks", names.sorted().joined(separator: "\n"))
+        userPicked = false; autoPicked = false
+        staleAlts(); recompute()
+    }
+
+    /** Whether a charger is of a network the user wants to use. */
+    func wanted(_ c: PlanCharger) -> Bool { networks.isEmpty || networks.contains(c.network) }
 
     func setStart(_ pct: Int?) { startPct = pct.map { min(max($0, 1), 100) }; staleAlts(); recompute() }
     func setMin(_ pct: Int) { minPct = min(max(pct, 5), 50); settings.setRaw("planMin", String(minPct)); staleAlts(); recompute() }

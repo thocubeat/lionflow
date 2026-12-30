@@ -584,7 +584,7 @@ class Planner(
             ferryInfo = if (fi == null) emptyList() else (0 until fi.length()).mapNotNull { i -> fi.getJSONObject(i).let { o ->
                 r.ferries.firstOrNull { it.idx == o.getInt("i") }?.let { f -> FerryInfo(f, o.getInt("w"), o.getLong("d").takeIf { it > 0 }) } } }
             edits = emptyList(); excluded = emptySet()
-            route = r; plan = pl
+            route = r; plan = pl; networkTarget = null
             planFrom = start ?: from; planTo = full.optJSONObject("planTo")?.let { pf(it) }; planRound = round; planVias = pVias; planStays = pStays
             chargers = pl.stops.flatMap { listOf(it.charger) + it.alternatives }.distinctBy { it.id }
             corridorFor = r; corridorRaw = emptyList(); corridorFull = false
