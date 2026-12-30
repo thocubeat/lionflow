@@ -164,7 +164,7 @@ internal fun ParkedCard(vm: AppViewModel, ui: UiState) {
             if (!st.moving) PrimaryButton("Walk to the car", Modifier.weight(1f)) {
                 platform.openUrl(String.format(Locale.US, "https://www.google.com/maps/dir/?api=1&destination=%.6f,%.6f&travelmode=walking", lat, lon))
             }
-            SecondaryButton("Show on map", Modifier.weight(1f)) { vm.setTab(Tab.Map) }
+            SecondaryButton("Show on map", Modifier.weight(1f)) { vm.showCarOnMap() }
         }
     }
 }

@@ -281,6 +281,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTab(t: Tab) { if (Caps.tab(t, _ui.value.status)) _ui.update { it.copy(tab = t) } }
 
+    /** Set by [showCarOnMap]: the map opens on the car instead of on the phone (read once by the map). */
+    var mapOnCar = false
+
+    /** "Show on map", "Find car" and the parking place: the map opens on the car, not on where the phone is. */
+    fun showCarOnMap() {
+        mapOnCar = _ui.value.status?.lat != null && Caps.tab(Tab.Map, _ui.value.status)
+        setTab(Tab.Map)
+    }
+
     /** Switch to another car on the account. Each car keeps its own name, charging log and range learning. */
     fun selectVehicle(v: no.lionflow.app.api.Vehicle) {
         val old = _ui.value.vehicle

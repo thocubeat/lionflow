@@ -234,8 +234,14 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                     }
                 }
                 mapView.addOnDidFailLoadingMapListener { _ -> m.setStyle(Style.Builder().fromUri(STYLE_FALLBACK)) { st -> styleLoaded = st } }
-                val center = ui.myLat?.let { LatLng(it, ui.myLon ?: 0.0) } ?: ui.status?.lat?.let { LatLng(it, ui.status?.lon ?: 0.0) } ?: LatLng(59.91, 10.75)
-                m.cameraPosition = CameraPosition.Builder().target(center).zoom(13.0).build()
+                // Opened from "Show on map" or "Find car": on the car. Otherwise on the phone, or the car.
+                val carLat = ui.status?.lat
+                val carLon = ui.status?.lon
+                val onCar = vm.mapOnCar && carLat != null && carLon != null
+                vm.mapOnCar = false
+                val center = if (onCar) LatLng(carLat!!, carLon!!)
+                    else ui.myLat?.let { LatLng(it, ui.myLon ?: 0.0) } ?: carLat?.let { LatLng(it, carLon ?: 0.0) } ?: LatLng(59.91, 10.75)
+                m.cameraPosition = CameraPosition.Builder().target(center).zoom(if (onCar) 15.0 else 13.0).build()
             }
             m.setStyle(Style.Builder().fromUri(styleUrl)) { st -> no.lionflow.app.ui.map.MapLook.apply(st, styleUrl == STYLE_DARK); styleLoaded = st }
         }

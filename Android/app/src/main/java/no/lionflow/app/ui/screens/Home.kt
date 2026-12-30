@@ -256,7 +256,7 @@ private fun Hero(vm: AppViewModel, ui: UiState, s: AppSettings) {
                 }
                 if (st != null) {
                     val label = parkedLabel(vm, st)
-                    Row(Modifier.weight(1f).clickable { vm.setTab(Tab.Map) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    Row(Modifier.weight(1f).clickable { vm.showCarOnMap() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         LfIcon(LfIcons.Pin, c.text, 20.dp)
                         Text(label, style = Type.body.copy(shadow = if (c.isDark) PhotoShadow else null), color = c.text, maxLines = 1, modifier = Modifier.weight(1f, fill = false),
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -470,7 +470,7 @@ private fun QuickActions(vm: AppViewModel, ui: UiState) {
             if (vm.supports("/Lights", unsupported)) QuickAction(Modifier.weight(1f), LfIcons.Bulb, "Flash", busy = ui.commandInProgress == "Flash lights") { confirm("Flash the lights") { vm.lights() } }
             if (vm.supports("/Horn", unsupported)) QuickAction(Modifier.weight(1f), LfIcons.Horn, "Horn", busy = ui.commandInProgress == "Horn") { confirm("Sound the horn") { vm.horn() } }
         }
-        if (no.lionflow.app.ui.Caps.position(st)) QuickAction(Modifier.weight(1f), LfIcons.Pin, "Find car") { vm.setTab(Tab.Map) }
+        if (no.lionflow.app.ui.Caps.position(st)) QuickAction(Modifier.weight(1f), LfIcons.Pin, "Find car") { vm.showCarOnMap() }
     }
     if (!vm.remoteReady && vm.remotePossible) {
         Text("Remote control isn't set up — tap to enable", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk,
@@ -718,7 +718,7 @@ private fun HomeMain(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolea
             false -> Chip("Unlocked", LfIcons.Unlock, c.orangeInk)
             null -> Chip("Doors —", LfIcons.Lock)
         }
-        if (st != null) Chip(parkedLabel(vm, st), LfIcons.Pin) { vm.setTab(Tab.Map) }
+        if (st != null) Chip(parkedLabel(vm, st), LfIcons.Pin) { vm.showCarOnMap() }
         ui.weather?.let { w -> Chip("${fmtTemp(w.tempC, s)} · ${WeatherApi.describe(w.symbol)}", LfIcons.Cloud) { vm.setTab(Tab.Climate) } }
     }
 
@@ -766,7 +766,7 @@ private fun HomeMain(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolea
             if (vm.supports("/Lights", unsupported)) QuickAction(Modifier.weight(1f), LfIcons.Bulb, "Flash", busy = ui.commandInProgress == "Flash lights") { confirm("Flash the lights") { vm.lights() } }
             if (vm.supports("/Horn", unsupported)) QuickAction(Modifier.weight(1f), LfIcons.Horn, "Horn", busy = ui.commandInProgress == "Horn") { confirm("Sound the horn") { vm.horn() } }
         }
-        if (no.lionflow.app.ui.Caps.position(st)) QuickAction(Modifier.weight(1f), LfIcons.Pin, "Find car") { vm.setTab(Tab.Map) }
+        if (no.lionflow.app.ui.Caps.position(st)) QuickAction(Modifier.weight(1f), LfIcons.Pin, "Find car") { vm.showCarOnMap() }
     }
     if (!vm.remoteReady && vm.remotePossible) {
         Text("Remote control isn't set up — tap to enable", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk,
