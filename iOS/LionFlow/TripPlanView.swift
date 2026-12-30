@@ -1279,9 +1279,8 @@ private struct ChargeLeg: View {
                 Plain(line).font(LfType.small).foregroundColor(c.muted).lineLimit(1)
                 if st.other {
                     T("Another network: none of yours is within reach here.").font(LfType.tiny).foregroundColor(c.orangeInk).ownHeight()
-                    if let price = st.charger.price {
-                        Plain(Fmt.fixed(price, 2) + " " + st.charger.currency + "/kWh").font(.system(size: 12, weight: .semibold)).foregroundColor(c.orangeInk)
-                    }
+                    Plain(st.charger.price.map { Fmt.fixed($0, 2) + " " + st.charger.currency + "/kWh" } ?? tr("Price unknown"))
+                        .font(.system(size: 12, weight: .semibold)).foregroundColor(c.orangeInk)
                 }
             }
         } more: {

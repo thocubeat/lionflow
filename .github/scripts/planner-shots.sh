@@ -36,7 +36,7 @@ for m in re.finditer(r'<node [^>]*>', s):
 PY
 )
     [ -n "$at" ] && { adb shell input tap $at; sleep 1.5; return 0; }
-    [ $SECONDS -ge $end ] && { echo "NOT FOUND: $1"; snap "missing-${1// /-}"; return 1; }
+    [ $SECONDS -ge $end ] && { [ -n "$3" ] || { echo "NOT FOUND: $1"; snap "missing-${1// /-}"; }; return 1; }
     sleep 1
   done
 }
@@ -58,13 +58,6 @@ walk() {
   # A long trip, with charging stops.
   plan_to Trondheim; tap "Trondheim" 6; sleep 60; snap long-plan
   tap "Trip options"; snap options; adb shell input keyevent KEYCODE_BACK; sleep 1
-  # Only some charging networks: one that is all along the road, then one that is not.
-  tap "Charging networks"; snap networks; tap "Ionity" 4; snap networks-picked; tap "Done"; sleep 20; snap one-network
-  tap "Ionity" 4; sleep 1; tap "Ionity" 4; tap "Show all" 3; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*30/100)) 300; sleep 1; snap networks-all
-  tap "Recharge" 4; tap "Done"; sleep 25; snap few-chargers
-  adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*12/100)) 300; sleep 2; snap few-chargers-tall
-  adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*25/100)) 500; sleep 1; snap few-chargers-tall-2
-  adb shell input keyevent KEYCODE_BACK; sleep 1
   tap "Add stop"; snap add-stop
   adb shell input text "Hamar"; sleep 5; tap "Hamar" 6; sleep 45; snap with-stop
   adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*12/100)) 300; sleep 2; snap with-stop-tall
@@ -73,10 +66,18 @@ walk() {
   open_map; tap "where to"; sleep 2; snap search-recent
   # The Battery page's help for a car that doesn't charge.
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/no.lionflow.app.MainActivity --es demo_tab Charging > /dev/null; sleep 6
-  for i in 1 2 3; do adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*30/100)) 300; sleep 1; done
-  tap "Car not charging" 6; sleep 2; snap charge-help
+  for i in 1 2 3 4 5 6; do adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*48/100)) 500; sleep 1; tap "Car not charging" 1 quiet && break; done
+  sleep 2; snap charge-help
   adb shell input swipe $((W/2)) $((H*80/100)) $((W/2)) $((H*25/100)) 400; sleep 1; snap charge-help-2
   tap "Fast chargers on the map" 4; sleep 8; snap charge-help-map
+  open_map; plan_to Trondheim; tap "Trondheim" 6; sleep 45
+  # Only some charging networks: one that is all along the road, then one that is not.
+  tap "Charging networks"; snap networks; tap "Ionity" 4; snap networks-picked; tap "Done"; sleep 20; snap one-network
+  tap "Ionity" 4; sleep 1; tap "Ionity" 4; tap "Show all" 3; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*30/100)) 300; sleep 1; snap networks-all
+  tap "Recharge" 4; tap "Done"; sleep 25; snap few-chargers
+  adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*12/100)) 300; sleep 2; snap few-chargers-tall
+  adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*25/100)) 500; sleep 1; snap few-chargers-tall-2
+  open_map; plan_to Trondheim; tap "Trondheim" 6; sleep 25; tap "Recharge" 4; tap "All networks" 4; tap "Done"; sleep 3
 }
 PRE=phone-; W=1080; H=2400; adb shell wm size ${W}x$H; adb shell wm density 420; sleep 3; walk
 PRE=small-; W=1080; H=1920; adb shell wm size ${W}x$H; adb shell wm density 420; sleep 3

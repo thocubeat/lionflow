@@ -934,7 +934,7 @@ private fun ChargeLeg(n: Int, st: Stop, p: Planner, s: AppSettings, onShow: (Dou
             ch.free?.let { f -> if (ch.points >= f && ch.points > 0) L10n.tr("$f of ${ch.points} free") else L10n.tr("$f free") }).joinToString(" · "), Type.small, c.muted)
         if (st.other) {
             Text("Another network: none of yours is within reach here.", style = Type.tiny, color = c.orangeInk)
-            perKwh(ch)?.let { Plain(it, Type.tiny.copy(fontWeight = FontWeight.SemiBold), c.orangeInk) }
+            Plain(perKwh(ch) ?: L10n.tr("Price unknown"), Type.tiny.copy(fontWeight = FontWeight.SemiBold), c.orangeInk)
         }
     }
 }
