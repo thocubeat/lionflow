@@ -532,8 +532,8 @@ final class TourTests: XCTestCase {
 
     // MARK: The trip planner
 
-    /// The planner opens from the map, takes an address and shows a plan. Finding the address and the route needs
-    /// the internet, so only the form itself is required: the rest is looked at in the pictures.
+    /// The planner opens from the map on its search, takes an address and shows a plan. Finding the address and the
+    /// route needs the internet, so only the search itself is required: the rest is looked at in the pictures.
     func test13TheTripPlanner() {
         demo("Map")
         let pill = buttons("Plan a trip").firstMatch
@@ -559,17 +559,40 @@ final class TourTests: XCTestCase {
         let hit = buttons("Lillehammer").firstMatch
         guard hit.exists else { return }
         hit.tap()
-        Thread.sleep(forTimeInterval: 1.0)
+        // The trip is planned as soon as the place is picked.
+        Thread.sleep(forTimeInterval: 1.5)
         snap("plan-ready")
-        let plan = buttons("Plan trip").firstMatch
-        guard plan.exists else { return }
-        plan.tap()
-        _ = texts("Arrive").firstMatch.waitForExistence(timeout: 75)
-        Thread.sleep(forTimeInterval: 3.0)
+        alive("picking a destination")
+        guard texts("Arrive").firstMatch.waitForExistence(timeout: 75) else { return }
+        Thread.sleep(forTimeInterval: 4.0)
         snap("plan-result")
+        // The options have a sheet of their own.
+        if buttons("Trip options").firstMatch.isHittable {
+            buttons("Trip options").firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1.0)
+            snap("plan-options")
+            XCTAssertTrue(texts("Never below").firstMatch.waitForExistence(timeout: 5), "the trip options don't open")
+            app.buttons["Close"].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1.0)
+        }
+        // The sheet goes up, and shows the stops and how the plan was worked out.
+        let sheet = texts("Arrive").firstMatch
+        if sheet.isHittable {
+            let from = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)))
+            Thread.sleep(forTimeInterval: 1.0)
+            snap("plan-result-tall")
+        }
         nudge(-0.3)
         snap("plan-result-lower")
         alive("planning a trip")
+        // Closed again: the place is among the latest ones on the map, and in the search.
+        demo("Map")
+        snap("map-latest")
+        buttons("Plan a trip").firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        snap("plan-search-latest")
+        alive("the latest places")
     }
 
     // MARK: Reports

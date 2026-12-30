@@ -127,6 +127,8 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
     var bearing by remember { mutableStateOf(0f) }
     /** The list of saved trips, opened from its chip on the map. */
     var showSaved by remember { mutableStateOf(false) }
+    /** The battery numbers and stays of the trip, on a sheet of their own. */
+    var showOptions by remember { mutableStateOf(false) }
     val styleUrl = if (c.isDark) STYLE_DARK else STYLE_LIGHT
 
     val mapView = remember {
@@ -292,12 +294,22 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
             ), 600)
         }
     }
-    LaunchedEffect(planning) { if (!planning) selPlan = null }
+    // The trip was closed: the map, zoomed out to show all of it, goes back to the car (or the phone).
+    var hadTrip by remember { mutableStateOf(false) }
+    LaunchedEffect(p.open, planning) {
+        if (planning) hadTrip = true
+        else {
+            selPlan = null; showOptions = false
+            if (hadTrip && !p.open) {
+                hadTrip = false
+                val at = ui.status?.lat?.let { LatLng(it, ui.status?.lon ?: 0.0) } ?: ui.myLat?.let { LatLng(it, ui.myLon ?: 0.0) }
+                if (at != null) map?.animateCamera(CameraUpdateFactory.newLatLngZoom(at, 13.0), 700)
+            }
+        }
+    }
 
     /** The map's own choices (type of map, 2D or 3D), opened from their button. */
     var showType by remember { mutableStateOf(false) }
-    /** The battery numbers and stays of the trip, on a sheet of their own. */
-    var showOptions by remember { mutableStateOf(false) }
     fun planTo(place: no.lionflow.app.plan.Place) {
         held = null; selected = null; showSaved = false
         if (ui.trips.isEmpty() && !ui.tripsLoading) vm.loadTrips()

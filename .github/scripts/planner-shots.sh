@@ -11,7 +11,7 @@ adb shell input keyevent KEYCODE_ENTER
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p || true; done
 adb emu geo fix 10.7522 59.9139
 
-snap() { adb exec-out screencap -p > "$OUT/$PRE$(printf %02d $((++N)))-$1.png"; }
+snap() { N=$((N + 1)); adb exec-out screencap -p > "$OUT/$PRE$(printf %02d $N)-$1.png"; }
 # Taps the middle of the first thing whose text or description holds the words. Waits for it up to $2 seconds.
 tap() {
   local end=$((SECONDS + ${2:-8})) at
@@ -25,6 +25,7 @@ except OSError: sys.exit()
 want = sys.argv[1].lower()
 for m in re.finditer(r'<node [^>]*>', s):
     n = m.group(0)
+    if 'class="android.widget.EditText"' in n: continue   # what was typed is not what is looked for
     t = re.search(r' text="([^"]*)"', n).group(1) + '|' + re.search(r'content-desc="([^"]*)"', n).group(1)
     if want in t.lower():
         a, b, c, d = map(int, re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', n).groups())
@@ -43,7 +44,7 @@ walk() {
   N=0
   open_map 14; snap map
   plan_to Lillehammer; snap search-typed
-  tap "Lillehammer,|Lillehammer" 3 || tap "Innlandet" 6
+  tap "Lillehammer" 6
   sleep 5; snap trip-first
   sleep 40; snap trip-plan
   adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*12/100)) 300; sleep 2; snap plan-tall
@@ -55,7 +56,7 @@ walk() {
   plan_to Trondheim; tap "Trondheim" 6; sleep 60; snap long-plan
   tap "Trip options"; snap options; adb shell input keyevent KEYCODE_BACK; sleep 1
   tap "Add stop"; snap add-stop
-  adb shell input text "Hamar"; sleep 5; tap "Hamar," 3 || tap "Innlandet" 5; sleep 45; snap with-stop
+  adb shell input text "Hamar"; sleep 5; tap "Hamar" 6; sleep 45; snap with-stop
   adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*12/100)) 300; sleep 2; snap with-stop-tall
   tap " kW" 5; snap stop-open
   adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
