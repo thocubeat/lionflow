@@ -63,6 +63,7 @@ object ClusterPaint {
     private val INK = 0xFF0C1006.toInt()
     /** Europe's roads have green signs everywhere. */
     private val GREEN = 0xFF14804A.toInt()
+    private val EUROPE = Regex("E ?\\d+[a-z]?")
 
     /** [area] is the part of the display the car leaves free. */
     fun draw(c: Canvas, k: Kit, area: RectF, m: ClusterModel) {
@@ -128,15 +129,20 @@ object ClusterPaint {
         val top = r.top + p + (h - 2 * p - line * 3.2f - tile) / 2f
         arrow(c, k, RectF(r.left + p, top, r.left + p + tile, top + tile), t)
         val x = r.left + p + tile + h * 0.085f; val w = r.right - p - x
-        val low = t.lanes != null || t.toward.isNotEmpty()
-        val base = top + tile * (if (low) 0.30f else 0.36f)
+        // The number and the name each get a line when there is a name, so neither is cut short.
+        val apart = t.lanes == null && t.to.name.isNotEmpty() && t.to.numbers.isNotEmpty()
+        val toward = t.toward.takeIf { t.lanes == null && it != t.to.name } ?: ""
+        val low = t.lanes != null || apart || toward.isNotEmpty()
         val size = tile * 0.42f
-        numberLeft(c, k, t.distance, t.unit, x, base, w, size)
-        sign(c, k, t.to, x, top + tile * (if (low) 0.605f else 0.74f), w, tile * 0.15f, false)
-        if (t.lanes != null) t.lanes.invoke(c, x, top + tile * 0.72f, w, tile * 0.27f, WHITE)
-        else if (t.toward.isNotEmpty() && t.toward != t.to.name) {
-            val f = pen(k, tile * 0.115f, SOFT, Kit.medium, Paint.Align.LEFT)
-            c.drawText(k.fit(t.toward, f, w, 0.85f), x, top + tile * 0.86f, f)
+        numberLeft(c, k, t.distance, t.unit, x, top + tile * (if (low) 0.25f else 0.34f), w, size)
+        sign(c, k, if (apart) RoadSign(emptyList(), t.to.name) else t.to, x, top + tile * (if (low) 0.60f else 0.74f), w, tile * 0.155f, false)
+        if (t.lanes != null) t.lanes.invoke(c, x, top + tile * 0.72f, w, tile * 0.28f, WHITE)
+        else if (low) {
+            val y = top + tile * 0.865f; val small = tile * 0.125f
+            val at = if (apart) sign(c, k, RoadSign(t.to.numbers, ""), x, y, w, small, false) + small * 0.6f else 0f
+            val f = pen(k, small, SOFT, Kit.medium, Paint.Align.LEFT)
+            // With two numbers there may be no room left for more than a letter or two.
+            if (toward.isNotEmpty() && w - at > small * 3) c.drawText(k.fit(toward, f, w - at, 0.85f), x + at, k.mid(f, y), f)
         }
         nearness(c, k, r.left + p, r.right - p, r.bottom - p * 0.75f - line / 2f, line, t.near)
     }
@@ -148,7 +154,7 @@ object ClusterPaint {
         c.drawPath(k.squircle(r, size * 0.36f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(r.left, r.top, r.right, r.bottom, Kit.mix(k.pal.accent, 0xFFFFFFFF.toInt(), 0.22f), Kit.mix(k.pal.accent, 0xFF000000.toInt(), 0.12f), Shader.TileMode.CLAMP)
         })
-        val i = size * 0.13f
+        val i = size * 0.09f
         t.arrow(c, r.left + i, r.top + i, size - 2 * i, INK)
     }
 
@@ -230,9 +236,9 @@ object ClusterPaint {
         return room
     }
 
-    /** Road numbers on small signs, and the name after them. In the middle at [x], or from [x] on. */
-    private fun sign(c: Canvas, k: Kit, s: RoadSign, x: Float, cy: Float, room: Float, size: Float, middle: Boolean) {
-        if (s.empty) return
+    /** Road numbers on small signs, and the name after them. In the middle at [x], or from [x] on. Tells how wide it became. */
+    private fun sign(c: Canvas, k: Kit, s: RoadSign, x: Float, cy: Float, room: Float, size: Float, middle: Boolean): Float {
+        if (s.empty) return 0f
         val b = pen(k, size * 0.86f, WHITE, Kit.bold); val p = pen(k, size, WHITE, Kit.medium, Paint.Align.LEFT)
         val air = size * 0.42f; val gap = size * 0.36f
         val boxes = s.numbers.map { b.measureText(it) + 2 * air }
@@ -245,7 +251,7 @@ object ClusterPaint {
         val w = numbers + (if (name.isEmpty()) 0f else (if (count > 0) gap * 1.3f else 0f) + p.measureText(name))
         var at = if (middle) x - w / 2f else x
         for (i in 0 until count) {
-            val n = s.numbers[i]; val green = Regex("E ?\\d+[a-z]?").matches(n)
+            val n = s.numbers[i]; val green = EUROPE.matches(n)
             val r = RectF(at, cy - size * 0.72f, at + boxes[i], cy + size * 0.72f)
             c.drawPath(k.squircle(r, size * 0.42f), k.fill(if (green) GREEN else WHITE))
             b.color = if (green) WHITE else INK
@@ -253,6 +259,7 @@ object ClusterPaint {
             at += boxes[i] + (if (i < count - 1) gap else gap * 1.3f)
         }
         if (name.isNotEmpty()) c.drawText(name, at, k.mid(p, cy), p)
+        return w
     }
 
     /** A dark sheet of glass: a little lighter at the top, with a fine bright edge. */

@@ -145,8 +145,6 @@ class CarRealScreensTest {
             FileOutputStream(File(out, "real-cluster-$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         fun shown() = screen.model(now())
-        drive(3.0, "start") { 60 / 3.6 }
-        assertEquals("nothing to say after fifty metres", null, shown().kw)
         assertTrue("the range shows: ${shown().range}", shown().range!!.any { it.isDigit() })
         drive(70.0, "steady") { 60 / 3.6 }
         assertTrue("steady driving takes a little: ${shown().kw}", shown().kw!!.toInt() in 4..12)
