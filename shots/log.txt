@@ -1,0 +1,51 @@
+--------- beginning of system
+W/ActivityManager(  517): Rescheduling restart of crashed service com.google.android.gms/.icing.service.IndexService in 854ms for other
+W/ActivityManager(  517): Rescheduling restart of crashed service com.google.android.gms/.chimera.GmsApiService in 10854ms for other
+W/ActivityManager(  517): Rescheduling restart of crashed service com.google.android.gms/.wallet.service.PaymentService in 20854ms for other
+W/ActivityManager(  517): Rescheduling restart of crashed service com.google.android.gms/.chimera.GmsIntentOperationService in 30854ms for other
+W/ActivityManager(  517): Rescheduling restart of crashed service com.google.android.gms/.chimera.GmsBoundBrokerService in 40854ms for other
+W/ActivityManager(  517): Rescheduling restart of crashed service com.google.android.gms/.icing.service.AppIndexingService in 50854ms for other
+W/ActivityManager(  517): Rescheduling restart of crashed service com.google.android.gms/.chimera.container.ExternalFileApkService in 60854ms for other
+W/ActivityManager(  517): Failed delivering service starts
+W/ActivityManager(  517): android.os.DeadObjectException
+W/ActivityManager(  517): 	at android.os.BinderProxy.transactNative(Native Method)
+W/ActivityManager(  517): 	at android.os.BinderProxy.transact(BinderProxy.java:584)
+W/ActivityManager(  517): 	at android.app.IApplicationThread$Stub$Proxy.scheduleServiceArgs(IApplicationThread.java:1368)
+W/ActivityManager(  517): 	at com.android.server.am.ActiveServices.sendServiceArgsLocked(ActiveServices.java:5472)
+W/ActivityManager(  517): 	at com.android.server.am.ActiveServices.realStartServiceLocked(ActiveServices.java:5388)
+W/ActivityManager(  517): 	at com.android.server.am.ActiveServices.bringUpServiceInnerLocked(ActiveServices.java:5151)
+W/ActivityManager(  517): 	at com.android.server.am.ActiveServices.bringUpServiceLocked(ActiveServices.java:5060)
+W/ActivityManager(  517): 	at com.android.server.am.ActiveServices.startServiceInnerLocked(ActiveServices.java:1368)
+W/ActivityManager(  517): 	at com.android.server.am.ActiveServices.startServiceInnerLocked(ActiveServices.java:1152)
+W/ActivityManager(  517): 	at com.android.server.am.ActiveServices.startServiceLocked(ActiveServices.java:1020)
+W/ActivityManager(  517): 	at com.android.server.am.ActiveServices.startServiceLocked(ActiveServices.java:788)
+W/ActivityManager(  517): 	at com.android.server.am.ActivityManagerService.startService(ActivityManagerService.java:13190)
+W/ActivityManager(  517): 	at com.android.server.am.ActivityManagerService.startService(ActivityManagerService.java:13152)
+W/ActivityManager(  517): 	at android.app.IActivityManager$Stub.onTransact(IActivityManager.java:2818)
+W/ActivityManager(  517): 	at com.android.server.am.ActivityManagerService.onTransact(ActivityManagerService.java:2720)
+W/ActivityManager(  517): 	at android.os.Binder.execTransactInternal(Binder.java:1339)
+W/ActivityManager(  517): 	at android.os.Binder.execTransact(Binder.java:1275)
+W/ActivityManager(  517): Scheduling restart of crashed service com.google.android.gms/.chimera.UiIntentOperationService in 1000ms for start-requested
+W/ActivityManager(  517): Unable to start service Intent { act=com.google.android.gms.home.service.START pkg=com.google.android.gms } U=0: not found
+W/ActivityManager(  517): Unbind failed: could not find connection for android.os.BinderProxy@ff513a1
+W/ActivityManager(  517): Slow operation: 79ms so far, now at startProcess: returned from zygote!
+W/ActivityManager(  517): Slow operation: 81ms so far, now at startProcess: done updating battery stats
+W/ActivityManager(  517): Slow operation: 82ms so far, now at startProcess: building log message
+W/ActivityManager(  517): Slow operation: 82ms so far, now at startProcess: starting to update pids map
+W/ActivityManager(  517): Slow operation: 95ms so far, now at startProcess: done updating pids map
+W/ActivityManager(  517): Slow operation: 91ms so far, now at startProcess: asking zygote to start proc
+W/ActivityManager(  517): Slow operation: 179ms so far, now at startProcess: returned from zygote!
+W/ActivityManager(  517): Slow operation: 179ms so far, now at startProcess: done updating battery stats
+W/ActivityManager(  517): Slow operation: 179ms so far, now at startProcess: building log message
+W/ActivityManager(  517): Slow operation: 180ms so far, now at startProcess: starting to update pids map
+W/ActivityManager(  517): Slow operation: 180ms so far, now at startProcess: done updating pids map
+W/ActivityManager(  517): setHasOverlayUi called on unknown pid: 5553
+W/ActivityManager(  517): Slow operation: 98ms so far, now at startProcess: done starting proc!
+W/ActivityManager(  517): Slow operation: 106ms so far, now at startProcess: asking zygote to start proc
+W/ActivityManager(  517): Slow operation: 176ms so far, now at startProcess: returned from zygote!
+W/ActivityManager(  517): Slow operation: 182ms so far, now at startProcess: done updating battery stats
+W/ActivityManager(  517): Slow operation: 182ms so far, now at startProcess: building log message
+W/ActivityManager(  517): Slow operation: 185ms so far, now at startProcess: starting to update pids map
+W/ActivityManager(  517): Slow operation: 186ms so far, now at startProcess: done updating pids map
+W/ActivityManager(  517): Unable to start service Intent { act=com.google.android.gms.drive.ApiService.RESET_AFTER_BOOT flg=0x4 cmp=com.google.android.gms/.drive.api.ApiService (has extras) } U=0: not found
+W/ActivityManager(  517): setHasOverlayUi called on unknown pid: 6084
