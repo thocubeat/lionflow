@@ -111,7 +111,8 @@ The watch app doesn't update itself. Install a new version the same way when you
 - **Status:** battery, range, charging, doors, odometer, position and next service
 - **Remote control:** lock/unlock, lights, horn, pre-heating, and start/stop charging, confirmed with fingerprint or security code
 - **Map:** free vector map (MapLibre + OpenFreeMap) in 2D/3D that you can drag, zoom and rotate, showing you, the car and charging stations — free from OpenStreetMap (no key), or from NOBIL if you add a free API key
-- **EV trip planner** (fully electric cars): type where you are going, and LionFlow draws the route and picks fast-charging stops from your start charge and the lowest charge you accept. Battery use is tuned with your own longest trips. Change how full to charge or how long to stay at each stop, swap chargers, and save addresses. Prices are the operators' usual drop-in prices from a small built-in table (Norway and Germany so far), not live prices
+- **EV trip planner** (fully electric cars): type where you are going, and LionFlow draws the route and picks fast-charging stops from your start charge and the lowest charge you accept. Battery use is tuned with your own longest trips. Change how full to charge or how long to stay at each stop, swap chargers, charge only at the networks you tick, and save addresses. Prices are the operators' usual drop-in prices from a small built-in table (Norway and Germany so far), not live prices
+- **Car not charging?** LionFlow tells what holds it back (scheduled start, charge limit, charging times, a weak 12 V battery or a fault the car reports), what to try, and makes a report for the workshop
 - **Weather** now and the forecast where you are (MET Norway)
 - **Trips** with CSV export and import, plus your own service history
 - **Recalls:** opens the brand's own recall check for your country, with a button that copies the VIN it asks for
