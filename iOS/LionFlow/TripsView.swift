@@ -508,7 +508,7 @@ private struct TripDetail: View {
     }
 }
 
-/// Correct a trip by hand: when it started and ended, the distance and the energy used.
+/// Correct a trip by hand: when it started and ended, the distance and (cars with a battery) the energy used.
 private struct TripEditSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.lf) private var c
@@ -541,10 +541,13 @@ private struct TripEditSheet: View {
                     TextField("", text: $dist).keyboardType(.decimalPad).font(LfType.body).foregroundColor(c.text)
                         .padding(12).background(RoundedRectangle(cornerRadius: 12).strokeBorder(c.line2, lineWidth: 1))
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    T("Energy used (kWh)").font(LfType.tiny).foregroundColor(c.muted)
-                    TextField("", text: $kwh).keyboardType(.decimalPad).font(LfType.body).foregroundColor(c.text)
-                        .padding(12).background(RoundedRectangle(cornerRadius: 12).strokeBorder(c.line2, lineWidth: 1))
+                // Petrol, diesel and mild hybrid cars have no battery to drive on: no energy to correct.
+                if Caps.battery(model.ui.status) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        T("Energy used (kWh)").font(LfType.tiny).foregroundColor(c.muted)
+                        TextField("", text: $kwh).keyboardType(.decimalPad).font(LfType.body).foregroundColor(c.text)
+                            .padding(12).background(RoundedRectangle(cornerRadius: 12).strokeBorder(c.line2, lineWidth: 1))
+                    }
                 }
                 T("Your changes are kept, also when Peugeot sends the trip again.").font(LfType.tiny).foregroundColor(c.muted)
                 HStack {

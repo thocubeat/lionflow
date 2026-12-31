@@ -484,12 +484,12 @@ private fun TripDetail(vm: AppViewModel, trip: no.lionflow.app.model.Trip?, rout
             }
         }
     }
-    if (editTrip && trip != null) TripEditDialog(trip, s, onClose = { editTrip = false }) { e -> vm.editTrip(trip, e); editTrip = false; onDismiss() }
+    if (editTrip && trip != null) TripEditDialog(trip, s, withEnergy = no.lionflow.app.ui.Caps.battery(vm.ui.value.status), onClose = { editTrip = false }) { e -> vm.editTrip(trip, e); editTrip = false; onDismiss() }
 }
 
-/** Correct a trip by hand: when it started and ended, the distance and the energy used. */
+/** Correct a trip by hand: when it started and ended, the distance and ([withEnergy]: cars with a battery) the energy used. */
 @Composable
-private fun TripEditDialog(trip: no.lionflow.app.model.Trip, s: AppSettings, onClose: () -> Unit, onSave: (no.lionflow.app.model.TripEdits.Edit) -> Unit) {
+private fun TripEditDialog(trip: no.lionflow.app.model.Trip, s: AppSettings, withEnergy: Boolean, onClose: () -> Unit, onSave: (no.lionflow.app.model.TripEdits.Edit) -> Unit) {
     val c = LocalLf.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val now = System.currentTimeMillis()
@@ -526,7 +526,8 @@ private fun TripEditDialog(trip: no.lionflow.app.model.Trip, s: AppSettings, onC
                 if (end < start) Text("The end is before the start.", style = Type.small, color = c.danger)
                 OutlinedTextField(dist, { dist = it }, label = { Text(if (mi) "Distance (mi)" else "Distance (km)") }, singleLine = true, colors = colors,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
-                OutlinedTextField(kwh, { kwh = it }, label = { Text("Energy used (kWh)") }, singleLine = true, colors = colors,
+                // Petrol, diesel and mild hybrid cars have no battery to drive on: no energy to correct.
+                if (withEnergy) OutlinedTextField(kwh, { kwh = it }, label = { Text("Energy used (kWh)") }, singleLine = true, colors = colors,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
                 Text("Your changes are kept, also when Peugeot sends the trip again.", style = Type.tiny, color = c.muted)
             }
