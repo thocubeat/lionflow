@@ -84,6 +84,8 @@ struct ChargeSession: Equatable, Identifiable {
     var price: Double? = nil
     /** The car's reports during the session, oldest first: the charging curve. Empty for sessions from before it was kept. */
     var points: [ChargePoint] = []
+    /** The price was confirmed or given after the charge, or the question was put away: LionFlow doesn't ask again. */
+    var asked = false
 
     var hours: Double { Double(end - start) / 3_600_000.0 }
     var avgKw: Double? { hours > 0.05 ? kwh / hours : nil }
@@ -109,6 +111,7 @@ struct ChargeSession: Equatable, Identifiable {
         if let p = placeId { j.put("place", p) }
         if let p = price { j.put("price", p) }
         if !points.isEmpty { j.put("pts", ChargeLog.pointsToJson(points, start)) }
+        if asked { j.put("asked", true) }
         return j
     }
 
@@ -123,7 +126,8 @@ struct ChargeSession: Equatable, Identifiable {
             measured: j.optBoolean("measured", false),
             placeId: j.optString("place").isEmpty ? nil : j.optString("place"),
             price: j.has("price") && !j.isNull("price") ? j.num("price") : nil,
-            points: ChargeLog.pointsFromJson(j.optJSONArray("pts"), j.optLong("start")))
+            points: ChargeLog.pointsFromJson(j.optJSONArray("pts"), j.optLong("start")),
+            asked: j.optBoolean("asked", false))
     }
 
     /// Battery health worked out from charging sessions: how many kWh went into the battery per 100 %, compared
@@ -535,6 +539,32 @@ enum ChargeLog {
             var e = s
             e.placeId = placeId
             e.price = price
+            return e
+        })
+    }
+
+    /** The newest session still to ask about: finished in the last few days, its price not confirmed or put away. */
+    static func toAsk(_ list: [ChargeSession], _ now: Int64) -> ChargeSession? {
+        list.filter { !$0.asked && now - $0.end >= 0 && now - $0.end <= FuelPrices.askMs }.max { $0.end < $1.end }
+    }
+
+    /** The price confirmed after the charge (`price` nil: the place's price stays). */
+    static func confirm(_ id: Int64, price: Double?) {
+        save(loadSessions().map { s in
+            guard s.id == id else { return s }
+            var e = s
+            if let p = price { e.price = p }
+            e.asked = true
+            return e
+        })
+    }
+
+    /** Not now: the question isn't put again for this session. */
+    static func dismiss(_ id: Int64) {
+        save(loadSessions().map { s in
+            guard s.id == id else { return s }
+            var e = s
+            e.asked = true
             return e
         })
     }

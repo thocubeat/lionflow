@@ -31,10 +31,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import no.lionflow.app.R
 import no.lionflow.app.data.AppSettings
+import no.lionflow.app.model.ChargeLog
+import no.lionflow.app.model.ChargeSession
 import no.lionflow.app.model.FuelFill
 import no.lionflow.app.model.FuelLog
+import no.lionflow.app.model.FuelPrices
 import no.lionflow.app.model.FuelStats
 import no.lionflow.app.model.Trip
+import no.lionflow.app.ui.UiState
+import no.lionflow.app.ui.components.LfCard
+import no.lionflow.app.ui.components.PrimaryButton
+import no.lionflow.app.ui.components.SecondaryButton
 import no.lionflow.app.ui.l10n.L10n
 import no.lionflow.app.ui.l10n.Text
 import no.lionflow.app.ui.l10n.TimeFmt
@@ -44,7 +51,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// Fill-ups in the trip history: their lines among the trips, the gap mark and the price editor.
+// Fill-ups and charges asked about: the card on the home screen, the fill-up lines in the trips and their editor.
 
 private fun two(v: Double) = String.format(Locale.US, "%.2f", v)
 private fun num(t: String) = t.replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 && it < 100_000 }
@@ -74,7 +81,73 @@ private fun fieldColors() = LocalLf.current.let { c ->
 
 private val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
+/** On the home screen: a fill-up or a charge just seen, and what it cost. The fill-up comes first when there are both. */
+@Composable
+fun PriceAskCard(ui: UiState, s: AppSettings) {
+    val fills by FuelLog.fills.collectAsState()
+    val sessions by ChargeLog.sessions.collectAsState()
+    val now = ui.now.takeIf { it > 0 } ?: System.currentTimeMillis()
+    val fill = FuelPrices.toAsk(fills, now)
+    if (fill != null) { FillAsk(fill, ui, s); return }
+    ChargeLog.toAsk(sessions, now)?.let { ChargeAsk(it) }
+}
+
 private fun day(t: Long) = SimpleDateFormat(TimeFmt.pattern("EEE d MMM · HH:mm"), L10n.locale).format(Date(t))
+
+@Composable
+private fun FillAsk(f: FuelFill, ui: UiState, s: AppSettings) {
+    val c = LocalLf.current
+    val cfg by ChargeLog.places.collectAsState()
+    var price by remember(f.id) { mutableStateOf("") }
+    LfCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(c.raised), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_car_fuel), null, tint = c.accentInk, modifier = Modifier.size(20.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Fill-up spotted", style = Type.label, color = c.text)
+                androidx.compose.material3.Text(day(f.at) + " · " + fillLine(f, tankFor(s, ui.trips)), style = Type.small, color = c.muted)
+            }
+        }
+        OutlinedTextField(price, { price = digits(it, 7) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Price per litre (${cfg.currency}/l)") }, colors = fieldColors(), keyboardOptions = decimal)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Not now", Modifier.weight(1f)) { FuelLog.dismiss(f.id) }
+            PrimaryButton("Save", Modifier.weight(1f), enabled = num(price)?.let { it > 0 } == true) { FuelLog.setPrice(f.id, num(price)) }
+        }
+    }
+}
+
+@Composable
+private fun ChargeAsk(sess: ChargeSession) {
+    val c = LocalLf.current
+    val cfg by ChargeLog.places.collectAsState()
+    val m = ChargeLog.match(sess, cfg)
+    val filled = (sess.price ?: m.price)?.let { two(it) } ?: ""
+    var price by remember(sess.id) { mutableStateOf(filled) }
+    LfCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(c.raised), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_car_charger), null, tint = c.accentInk, modifier = Modifier.size(20.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Charge finished", style = Type.label, color = c.text)
+                androidx.compose.material3.Text(day(sess.start) + " · " + String.format(Locale.US, "%.1f kWh", sess.kwh) + " · " + m.label, style = Type.small, color = c.muted)
+            }
+        }
+        if (filled.isNotEmpty()) Text("The price is filled in from the place: confirm it or change it.", style = Type.tiny, color = c.muted)
+        OutlinedTextField(price, { price = digits(it, 8) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Price per kWh (${cfg.currency})") }, colors = fieldColors(), keyboardOptions = decimal)
+        num(price)?.let { p -> androidx.compose.material3.Text("≈ " + fuelMoney(p * sess.kwh, cfg.currency), style = Type.small, color = c.text2) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Not now", Modifier.weight(1f)) { ChargeLog.dismiss(sess.id) }
+            PrimaryButton("Confirm", Modifier.weight(1f), enabled = num(price) != null) {
+                // The place's own price stays linked (a later change to it applies); another price is kept with the session.
+                ChargeLog.confirm(sess.id, num(price)?.takeIf { price != filled || sess.price != null })
+            }
+        }
+    }
+}
 
 /**
  * A fill-up among the trips, as a marker on a line between them (not a row like a trip): a pill with the gauge, the

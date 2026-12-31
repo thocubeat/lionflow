@@ -213,6 +213,19 @@ final class FuelLogTests: XCTestCase {
         XCTAssertNil(FuelPrices.toAsk([old], now))
     }
 
+    func testRecentChargesAreAskedOnceEvenAtAKnownPlace() {
+        let now = 100 * day
+        let s = ChargeSession(id: 1, start: now - 3 * h, end: now - h, startPct: 20.0, endPct: 80.0, kwh: 40.0, peakKw: nil, mode: "Slow",
+                              lat: nil, lon: nil, address: nil, source: nil, placeId: "home")
+        XCTAssertEqual(ChargeLog.toAsk([s], now), s)
+        var asked = s; asked.asked = true
+        XCTAssertNil(ChargeLog.toAsk([asked], now))
+        var old = s; old.end = now - 4 * day
+        XCTAssertNil(ChargeLog.toAsk([old], now))
+        XCTAssertTrue(ChargeSession.fromJson(asked.toJson())!.asked)
+        XCTAssertFalse(ChargeSession.fromJson(s.toJson())!.asked)
+    }
+
     func testAFillUpSurvivesTheTripThroughJson() {
         let f = FuelFill(id: 5, at: 4, fromPct: 12.5, toPct: 97.0, price: 1.849, source: FuelFill.trips, legacy: true, asked: true, lat: 48.1, lon: 2.3)
         XCTAssertEqual(FuelFill.fromJson(f.toJson()), f)

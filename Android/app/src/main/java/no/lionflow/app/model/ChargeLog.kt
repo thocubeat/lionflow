@@ -92,6 +92,8 @@ data class ChargeSession(
     val price: Double? = null,
     /** The car's reports during the session, oldest first: the charging curve. Empty for sessions from before it was kept. */
     val points: List<ChargePoint> = emptyList(),
+    /** The price was confirmed or given after the charge, or the question was put away: LionFlow doesn't ask again. */
+    val asked: Boolean = false,
 ) {
     val hours: Double get() = (end - start) / 3_600_000.0
     val avgKw: Double? get() = if (hours > 0.05) kwh / hours else null
@@ -101,7 +103,7 @@ data class ChargeSession(
         .put("peakKw", peakKw ?: JSONObject.NULL).put("mode", mode ?: JSONObject.NULL)
         .put("lat", lat ?: JSONObject.NULL).put("lon", lon ?: JSONObject.NULL)
         .put("address", address ?: JSONObject.NULL).put("source", source ?: JSONObject.NULL).put("measured", measured)
-        .apply { placeId?.let { put("place", it) }; price?.let { put("price", it) } }
+        .apply { placeId?.let { put("place", it) }; price?.let { put("price", it) }; if (asked) put("asked", true) }
         .apply { if (points.isNotEmpty()) put("pts", ChargeLog.pointsToJson(points, start)) }
 
     companion object {
@@ -115,6 +117,7 @@ data class ChargeSession(
             placeId = j.optString("place").ifEmpty { null },
             price = if (j.has("price") && !j.isNull("price")) j.optDouble("price").takeIf { !it.isNaN() } else null,
             points = ChargeLog.pointsFromJson(j.optJSONArray("pts"), j.getLong("start")),
+            asked = j.optBoolean("asked", false),
         )
 
         /**
@@ -446,6 +449,17 @@ object ChargeLog {
     /** Sets where a session was and its price by hand ([placeId] or [price] null: worked out as usual). */
     fun edit(id: Long, placeId: String?, price: Double?) =
         save(loadSessions().map { if (it.id == id) it.copy(placeId = placeId, price = price) else it })
+
+    /** The newest session still to ask about: finished in the last few days, its price not confirmed or put away. */
+    fun toAsk(list: List<ChargeSession>, now: Long): ChargeSession? =
+        list.filter { !it.asked && now - it.end in 0..FuelPrices.ASK_MS }.maxByOrNull { it.end }
+
+    /** The price confirmed after the charge ([price] null: the place's price stays). */
+    fun confirm(id: Long, price: Double?) =
+        save(loadSessions().map { if (it.id == id) it.copy(price = price ?: it.price, asked = true) else it })
+
+    /** Not now: the question isn't put again for this session. */
+    fun dismiss(id: Long) = save(loadSessions().map { if (it.id == id) it.copy(asked = true) else it })
 
     fun savePlaces(cfg: PlacesConfig) {
         _places.value = cfg

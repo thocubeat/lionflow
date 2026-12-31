@@ -35,6 +35,8 @@ struct AppSettings: Equatable {
     var notifyService = false
     /** Plug-in reminder: at `plugInAt` (minutes after midnight), if the car isn't plugged in and below `plugInBelowPct`. */
     var notifyPlugIn = false
+    /** After a fill-up or a charge, a notification asking what it cost (the home screen always asks). */
+    var notifyPriceAsk = true
     var plugInAt = 21 * 60 + 30
     var plugInBelowPct = 40
     var carName = "My Peugeot"
@@ -102,7 +104,7 @@ struct AppSettings: Equatable {
     private static let bools: [(String, WritableKeyPath<AppSettings, Bool>)] = [
         ("auto", \.autoRefresh), ("autoTagTrips", \.autoTagTrips), ("keepTrips", \.keepTrips), ("autoTagRoute", \.autoTagRoute), ("appLock", \.appLock), ("menuLeft", \.menuLeft), ("menuFloating", \.menuFloating), ("bio", \.bioUnlock), ("remoteConfirm", \.remoteConfirm),
         ("remoteBio", \.remoteBioOnly), ("siri", \.allowIntentsWithoutConfirm), ("remember", \.rememberMe), ("nDone", \.notifyChargeDone), ("nStop", \.notifyChargeStopped), ("nHeat", \.notifyPreheat),
-        ("nLock", \.notifyUnlocked), ("nLow", \.notifyLowBattery), ("nService", \.notifyService), ("nPlugIn", \.notifyPlugIn), ("wakeOnOpen", \.wakeOnOpen), ("smartPlugged", \.smartPlugged), ("bgWakePluggedOnly", \.bgWakePluggedOnly),
+        ("nLock", \.notifyUnlocked), ("nLow", \.notifyLowBattery), ("nService", \.notifyService), ("nPlugIn", \.notifyPlugIn), ("nPrice", \.notifyPriceAsk), ("wakeOnOpen", \.wakeOnOpen), ("smartPlugged", \.smartPlugged), ("bgWakePluggedOnly", \.bgWakePluggedOnly),
         ("autoUpdate", \.autoUpdate), ("carActions", \.carActions), ("carVideo", \.carVideo), ("carVideoSync", \.carVideoSync), ("carPlain", \.carPlain),
         ("chargeLimitOn", \.chargeLimitOn), ("chargeForce", \.chargeForce), ("chargeWindowOn", \.chargeWindowOn), ("chargeWindow2On", \.chargeWindow2On), ("chargeRightAway", \.chargeRightAway), ("routeTracking", \.routeTracking),
         ("bannerDriving", \.bannerDriving), ("bannerPrivacy", \.bannerPrivacy), ("bannerFog", \.bannerFog),

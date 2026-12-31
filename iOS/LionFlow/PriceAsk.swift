@@ -1,6 +1,7 @@
 import SwiftUI
 
-// What a fill-up cost: the editor for a fill-up in the trip history. The same rules and words as the Android app.
+// What a fill-up or a charge cost: the question at the top of Home after one, and the editor for a fill-up in the
+// trip history. The same rules and words as the Android app.
 
 /** Typed text as a price: digits and one point (a comma counts as one), or nil. */
 func priceValue(_ text: String) -> Double? {
@@ -23,6 +24,93 @@ func fillLine(_ f: FuelFill, _ tank: Double?) -> String {
     var bits = ["\(f.fromPct.roundToLong) % → \(f.toPct.roundToLong) %"]
     if let l = f.liters(tank) { bits.append("≈ \(l.roundToLong) l") }
     return bits.joined(separator: " · ")
+}
+
+/** At the top of Home: the newest fill-up or charge (from the last days) whose price LionFlow would like to know. */
+struct PriceAskCard: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let _ = model.dataVersion
+        let now = nowMillis()
+        if let f = FuelPrices.toAsk(FuelLog.fills, now) {
+            FuelAsk(fill: f).id("fill\(f.id)")
+        } else if let s = ChargeLog.toAsk(ChargeLog.sessions, now) {
+            ChargeAsk(sess: s).id("charge\(s.id)")
+        }
+    }
+}
+
+private struct FuelAsk: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.lf) private var c
+    let fill: FuelFill
+    @State private var price = ""
+
+    var body: some View {
+        let currency = ChargeLog.places.currency
+        let value = priceValue(price).flatMap { $0 > 0 ? $0 : nil }
+        LfCard {
+            HStack(spacing: 10) {
+                LfIcon(LfIcons.fuel, c.accentInk, 20)
+                T("Fill-up spotted").font(LfType.label).foregroundColor(c.text).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Plain(TimeFmt.format(fill.at, "EEE d MMM · HH:mm") + " · " + fillLine(fill, tankFor(model))).font(LfType.small).foregroundColor(c.muted)
+            LfField(label: "Price per litre (\(currency)/l)", text: $price, keyboard: .decimalPad)
+                .onChange(of: price) { v in
+                    let clean = priceText(v)
+                    if clean != v { price = clean }
+                }
+            HStack(spacing: 10) {
+                SecondaryButton("Not now") { FuelLog.dismiss(fill.id) }
+                PrimaryButton("Save", enabled: value != nil) { if let v = value { FuelLog.setPrice(fill.id, v) } }
+            }
+        }
+    }
+}
+
+private struct ChargeAsk: View {
+    @Environment(\.lf) private var c
+    let sess: ChargeSession
+    @State private var price: String
+    private let placePrice: Double?
+
+    init(sess: ChargeSession) {
+        self.sess = sess
+        let p = ChargeLog.match(sess).price
+        placePrice = p
+        _price = State(initialValue: p.map { Fmt.fixed($0, 2) } ?? "")
+    }
+
+    var body: some View {
+        let m = ChargeLog.match(sess)
+        let currency = ChargeLog.places.currency
+        let value = priceValue(price)
+        LfCard {
+            HStack(spacing: 10) {
+                LfIcon(LfIcons.bolt, c.accentInk, 20)
+                T("Charge finished").font(LfType.label).foregroundColor(c.text).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Plain(TimeFmt.format(sess.start, "EEE d MMM") + " · " + Fmt.fixed(sess.kwh, 1) + " kWh · " + tr(m.label)).font(LfType.small).foregroundColor(c.muted)
+            if placePrice != nil {
+                T("The price is filled in from the place: confirm it or change it.").font(LfType.tiny).foregroundColor(c.muted)
+            }
+            LfField(label: "Price per kWh (\(currency))", text: $price, keyboard: .decimalPad)
+                .onChange(of: price) { v in
+                    let clean = priceText(v)
+                    if clean != v { price = clean }
+                }
+            HStack(spacing: 10) {
+                SecondaryButton("Not now") { ChargeLog.dismiss(sess.id) }
+                PrimaryButton("Confirm", enabled: value != nil) {
+                    guard let v = value else { return }
+                    // Unchanged: the place's price stays, so a later change of the place's price still applies.
+                    let same = placePrice.map { Fmt.fixed($0, 2) == Fmt.fixed(v, 2) } ?? false
+                    ChargeLog.confirm(sess.id, price: same ? nil : v)
+                }
+            }
+        }
+    }
 }
 
 /** A fill-up in the trip history: its price set or changed. Fill-ups can't be deleted: one left without a price borrows the nearest price. */

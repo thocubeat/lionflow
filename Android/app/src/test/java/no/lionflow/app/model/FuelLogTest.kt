@@ -197,6 +197,16 @@ class FuelLogTest {
         assertNull(FuelPrices.toAsk(listOf(open.copy(at = now - 4 * day)), now))
     }
 
+    @Test fun recentChargesAreAskedOnceEvenAtAKnownPlace() {
+        val now = 100 * day
+        val s = ChargeSession(1, now - 3 * h, now - h, 20.0, 80.0, 40.0, null, "Slow", null, null, null, null, placeId = "home")
+        assertEquals(s, ChargeLog.toAsk(listOf(s), now))
+        assertNull(ChargeLog.toAsk(listOf(s.copy(asked = true)), now))
+        assertNull(ChargeLog.toAsk(listOf(s.copy(end = now - 4 * day)), now))
+        assertTrue(ChargeSession.fromJson(s.copy(asked = true).toJson()).asked)
+        assertFalse(ChargeSession.fromJson(s.toJson()).asked)
+    }
+
     @Test fun aFillUpSurvivesTheTripThroughJson() {
         val f = FuelFill(5, 4, 12.5, 97.0, 1.849, FuelFill.TRIPS, legacy = true, asked = true, lat = 48.1, lon = 2.3)
         assertEquals(f, FuelFill.fromJson(f.toJson()))

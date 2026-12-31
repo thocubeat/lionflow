@@ -140,6 +140,8 @@ struct HomeView: View {
 
     @ViewBuilder private var notes: some View {
         if model.isDemo && !model.hideDemoBanner { DemoBanner() }
+        // A fill-up or a charge just happened: what did it cost?
+        PriceAskCard()
         AppUpdateNotes()
         NoStatusCard()
         QuietCarCard()

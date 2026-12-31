@@ -88,6 +88,18 @@ final class CarNotifier {
             post("lf.plugIn", "Plug in the car", tr("The battery is at {0} % and the car isn't plugged in.").replacingOccurrences(of: "{0}", with: pct))
         }
 
+        // A fill-up or a charge whose price LionFlow would like to know: once for each (the home screen asks too).
+        if s.notifyPriceAsk {
+            if let f = FuelPrices.toAsk(FuelLog.fills, now), model.settings.raw("priceAskFill") != String(f.id) {
+                model.settings.setRaw("priceAskFill", String(f.id))
+                post("lf.priceFill", "Fill-up spotted", tr("Add what it cost in LionFlow."))
+            }
+            if let c = ChargeLog.toAsk(ChargeLog.sessions, now), model.settings.raw("priceAskCharge") != String(c.id) {
+                model.settings.setRaw("priceAskCharge", String(c.id))
+                post("lf.priceCharge", "Charge finished", tr("Add what it cost in LionFlow."))
+            }
+        }
+
         let next = State(charging: st.chargingStatus ?? "", precond: st.preconditioningOn, unlockedSince: unlockedSince,
                          unlockedReport: unlockedReport, unlockedNotified: unlockedSince > 0 && warned, odo: odo,
                          low: lowNow, service: serviceSoon)
