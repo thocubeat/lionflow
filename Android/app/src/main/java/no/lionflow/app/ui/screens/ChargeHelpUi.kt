@@ -90,7 +90,7 @@ fun ChargeHelpSheet(vm: AppViewModel, ui: UiState, s: AppSettings, why: ChargeHe
     val ctx = LocalContext.current
     val st = ui.status
     val sessions by no.lionflow.app.model.ChargeLog.sessions.collectAsState()
-    LaunchedEffect(Unit) { if (ui.chargers.isEmpty()) vm.loadChargers() }
+    LaunchedEffect(Unit) { vm.loadFastChargers() }
     // The nearest fast charger, by road roughly a third further than in a straight line.
     val near = if (st?.lat == null || st.lon == null) null
         else ui.chargers.filter { it.maxKw >= 50 }.map { it to Geo.km(st.lat, st.lon, it.lat, it.lon) * 1.3 }.minByOrNull { it.second }
@@ -106,7 +106,7 @@ fun ChargeHelpSheet(vm: AppViewModel, ui: UiState, s: AppSettings, why: ChargeHe
             Step(1, "Check the plug", "Take the cable out at both ends and push it all the way in again. Then start charging once more.")
             Step(2, "Try another cable or charger", "If it only fails in one place, the fault is most likely in that charger or cable, not in the car.")
             Step(3, "Try a fast charger", "If fast charging works but the slow kind doesn't, the car's on-board charger is probably faulty, a known fault on these cars.",
-                near?.let { (ch, km) -> "Nearest: ${ch.name}, about ${fmtDistance(km, s)} away. The car has ${fmtDistance(st?.rangeKm, s)} left." })
+                near?.let { (ch, km) -> "Nearest: ${ch.name}, about ${fmtDistance(km.coerceAtLeast(1.0), s)} away. The car has ${fmtDistance(st?.rangeKm, s)} left." })
             Step(4, "Look at the door locks", "Some owners found a faulty door or boot lock behind it. Tell the workshop if they lock or open on their own.")
             Step(5, "Ask the workshop", "Have the fault codes read. The report below shows them what the car has told LionFlow.",
                 if (st?.energyType == "Electric") "Stellantis has extended the cover for the on-board charger on many cars built from 2019 to 2023 (8 years or 160,000 km). Ask if yours is included, even if the warranty has run out." else null)

@@ -266,6 +266,38 @@ final class AppModel: ObservableObject {
     /** The fast chargers around the car, on the map (from "Car not charging?"). */
     func showFastChargers() { planner.close(); mapFast = true; setTab(.map) }
 
+    /** The fast chargers within 60 km of the car, once they were asked for (see `loadFastChargers`). */
+    private var fastNear: [Charger] = []
+
+    /** `list` with the fast chargers further away that it doesn't have. */
+    private func withFast(_ list: [Charger]) -> [Charger] {
+        if fastNear.isEmpty { return list }
+        let ids = Set(list.map { $0.id })
+        let known = list.filter { $0.maxKw >= 50 }
+        return list + fastNear.filter { f in !ids.contains(f.id) && !known.contains { Geo.km($0.lat, $0.lon, f.lat, f.lon) < 0.1 } }
+    }
+
+    /// The fast chargers within 60 km of the car, added to those the map knows: the usual search stops at 12 km and at
+    /// the nearest 80 of every kind.
+    func loadFastChargers() {
+        if ui.chargers.isEmpty { loadChargers() }
+        guard let la = ui.status?.lat ?? ui.myLat, let lo = ui.status?.lon ?? ui.myLon else { return }
+        Task {
+            guard let near = try? await ChargerTiles.shared.near(la, lo, 60) else { return }
+            self.fastNear = near.filter { $0.kw >= 50 }.map {
+                Charger(id: $0.id, name: $0.name, lat: $0.lat, lon: $0.lon, maxKw: $0.kw, points: $0.points, address: "", distanceM: nil)
+            }
+            self.ui.chargers = self.withFast(self.ui.chargers)
+        }
+    }
+
+    /** Half the width (km) the map needs to show the three fast chargers nearest to the car. */
+    func fastHalfKm() -> Double {
+        guard let la = ui.status?.lat, let lo = ui.status?.lon else { return 8 }
+        let far = ui.chargers.filter { $0.maxKw >= 50 }.map { Geo.km(la, lo, $0.lat, $0.lon) }.sorted().prefix(3).last ?? 6
+        return min(max(far * 1.3, 4), 80)
+    }
+
     /** Why the car isn't charging, or nil when nothing is wrong (see ChargeHelp). */
     func notCharging(_ st: VehicleStatus?) -> ChargeHelp.Why? {
         guard let st = st, !isDemo else { return nil }
@@ -1801,12 +1833,12 @@ final class AppModel: ObservableObject {
         guard let la = lat ?? ui.myLat ?? ui.status?.lat, let lo = lon ?? ui.myLon ?? ui.status?.lon else { return }
         // Fresh enough (6 h): no network at all.
         if let list = cachedChargers(src, la, lo, 6 * 3_600_000) {
-            ui.chargers = list
+            ui.chargers = withFast(list)
             ui.chargerError = nil
             return
         }
         // Show older saved chargers right away while fetching.
-        if let list = cachedChargers(src, la, lo, 30 * 86_400_000) { ui.chargers = list }
+        if let list = cachedChargers(src, la, lo, 30 * 86_400_000) { ui.chargers = withFast(list) }
         let near = services.chargersNear
         Task {
             do {
@@ -1814,7 +1846,7 @@ final class AppModel: ObservableObject {
                 if !list.isEmpty { self.saveChargers(src, la, lo, list) }
                 self.chargerRetries = 0
                 self.lastBox = nil   // the list below replaces the chargers of the map: the view must be loaded again
-                self.ui.chargers = list
+                self.ui.chargers = self.withFast(list)
                 self.ui.chargerError = list.isEmpty ? "No chargers found nearby" : nil
             } catch {
                 let haveOld = !self.ui.chargers.isEmpty

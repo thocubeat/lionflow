@@ -70,7 +70,7 @@ struct ChargeHelpSheet: View {
             if best == nil || km < best!.km { best = (ch.name, km) }
         }
         guard let b = best else { return nil }
-        return "Nearest: \(b.name), about \(fmtDistance(b.km, model.prefs)) away. The car has \(fmtDistance(st.rangeKm, model.prefs)) left."
+        return "Nearest: \(b.name), about \(fmtDistance(max(b.km, 1), model.prefs)) away. The car has \(fmtDistance(st.rangeKm, model.prefs)) left."
     }
 
     var body: some View {
@@ -99,7 +99,7 @@ struct ChargeHelpSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(c.card.ignoresSafeArea())
-        .onAppear { if model.ui.chargers.isEmpty { model.loadChargers() } }
+        .onAppear { model.loadFastChargers() }
     }
 
     @ViewBuilder private func steps(_ st: VehicleStatus?) -> some View {

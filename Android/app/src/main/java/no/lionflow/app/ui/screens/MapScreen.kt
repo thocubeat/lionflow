@@ -246,7 +246,9 @@ fun MapScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                 vm.mapOnCar = false; vm.mapFast = false
                 val center = if (onCar) LatLng(carLat!!, carLon!!)
                     else ui.myLat?.let { LatLng(it, ui.myLon ?: 0.0) } ?: carLat?.let { LatLng(it, carLon ?: 0.0) } ?: LatLng(59.91, 10.75)
-                m.cameraPosition = CameraPosition.Builder().target(center).zoom(if (fast) 11.0 else if (onCar) 15.0 else 13.0).build()
+                // The fast chargers: far enough out to have the nearest ones in view (a point is 78 km / 2^zoom wide at the equator).
+                val wide = if (!fast) 0.0 else kotlin.math.log2(78_271.0 * Math.cos(Math.toRadians(center.latitude)) * ctx.resources.configuration.screenWidthDp / 2 / (vm.fastHalfKm() * 1000))
+                m.cameraPosition = CameraPosition.Builder().target(center).zoom(if (fast) wide.coerceIn(5.0, 13.0) else if (onCar) 15.0 else 13.0).build()
             }
             m.setStyle(Style.Builder().fromUri(styleUrl)) { st -> no.lionflow.app.ui.map.MapLook.apply(st, styleUrl == STYLE_DARK); styleLoaded = st }
         }

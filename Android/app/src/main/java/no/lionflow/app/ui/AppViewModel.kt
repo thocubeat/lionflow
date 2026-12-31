@@ -295,6 +295,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The fast chargers around the car, on the map (from "Car not charging?"). */
     fun showFastChargers() { planner.close(); mapFast = true; showCarOnMap() }
 
+    /** The fast chargers within 60 km of the car, once they were asked for (see [loadFastChargers]). */
+    private var fastNear: List<no.lionflow.app.api.Charger> = emptyList()
+
+    /** [list] with the fast chargers further away that it doesn't have. */
+    private fun withFast(list: List<no.lionflow.app.api.Charger>): List<no.lionflow.app.api.Charger> {
+        if (fastNear.isEmpty()) return list
+        val ids = list.map { it.id }.toSet()
+        val known = list.filter { it.maxKw >= 50 }
+        return list + fastNear.filter { f -> f.id !in ids && known.none { no.lionflow.app.plan.Geo.km(it.lat, it.lon, f.lat, f.lon) < 0.1 } }
+    }
+
+    /** The fast chargers within 60 km of the car, added to those the map knows: the usual search stops at 12 km and at the nearest 80 of every kind. */
+    fun loadFastChargers() {
+        if (_ui.value.chargers.isEmpty()) loadChargers()
+        val la = _ui.value.status?.lat ?: _ui.value.myLat ?: return
+        val lo = _ui.value.status?.lon ?: _ui.value.myLon ?: return
+        viewModelScope.launch {
+            val near = try { no.lionflow.app.plan.ChargerTiles.near(la, lo, 60.0) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
+            fastNear = near.filter { it.kw >= 50 }.map { no.lionflow.app.api.Charger(it.id, it.name, it.lat, it.lon, it.kw, it.points, "", null) }
+            _ui.update { it.copy(chargers = withFast(it.chargers)) }
+        }
+    }
+
+    /** Half the width (km) the map needs to show the three fast chargers nearest to the car. */
+    fun fastHalfKm(): Double {
+        val la = _ui.value.status?.lat ?: return 8.0
+        val lo = _ui.value.status?.lon ?: return 8.0
+        val far = _ui.value.chargers.filter { it.maxKw >= 50 }.map { no.lionflow.app.plan.Geo.km(la, lo, it.lat, it.lon) }.sorted().take(3).lastOrNull() ?: 6.0
+        return (far * 1.3).coerceIn(4.0, 80.0)
+    }
+
     /** Why the car isn't charging, or null when nothing is wrong (see ChargeHelp). */
     fun notCharging(st: VehicleStatus?, s: no.lionflow.app.data.AppSettings): no.lionflow.app.model.ChargeHelp.Why? {
         if (st == null || isDemo) return null
@@ -1495,18 +1526,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val lo = lon ?: _ui.value.myLon ?: _ui.value.status?.lon ?: return
         // Fresh enough (6 h) → no network at all.
         cachedChargers(src, la, lo, 6 * 3600_000L)?.let { list ->
-            _ui.update { it.copy(chargers = list, chargerError = null) }
+            _ui.update { it.copy(chargers = withFast(list), chargerError = null) }
             return
         }
         // Show older saved chargers right away while fetching.
-        cachedChargers(src, la, lo, 30L * 86_400_000L)?.let { list -> _ui.update { it.copy(chargers = list) } }
+        cachedChargers(src, la, lo, 30L * 86_400_000L)?.let { list -> _ui.update { it.copy(chargers = withFast(list)) } }
         viewModelScope.launch {
             try {
                 val list = if (src == "nobil") NobilApi.near(key, Http.about(la), Http.about(lo)) else no.lionflow.app.api.OsmChargers.near(Http.about(la), Http.about(lo))
                 if (list.isNotEmpty()) saveChargers(src, la, lo, list)
                 chargerRetries = 0
                 lastBox = null // the list below replaces the chargers of the map: the view must be loaded again
-                _ui.update { it.copy(chargers = list, chargerError = if (list.isEmpty()) "No chargers found nearby" else null) }
+                _ui.update { it.copy(chargers = withFast(list), chargerError = if (list.isEmpty()) "No chargers found nearby" else null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

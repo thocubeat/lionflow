@@ -227,12 +227,11 @@ private struct CarMap: UIViewRepresentable {
                 }
                 let line = MKPolyline(coordinates: coords, count: coords.count)
                 map.addOverlay(line, level: .aboveRoads)
-                // `fit` is the whole room to leave: the margins below are for Apple's logo and compass, and would count on top of it.
-                map.insetsLayoutMarginsFromSafeArea = false
-                map.layoutMargins = .zero
-                map.setVisibleMapRect(line.boundingMapRect, edgePadding: fit, animated: true)
-                map.insetsLayoutMarginsFromSafeArea = true
-                map.layoutMargins = margins
+                // `fit` is the whole room to leave. The map already keeps clear of its own margins (and always centres
+                // between them), so only what `fit` asks for beyond those is added.
+                let m = map.layoutMargins
+                let room = UIEdgeInsets(top: max(fit.top - m.top, 0), left: max(fit.left - m.left, 0), bottom: max(fit.bottom - m.bottom, 0), right: max(fit.right - m.right, 0))
+                map.setVisibleMapRect(line.boundingMapRect, edgePadding: room, animated: true)
             }
         }
 
@@ -453,7 +452,10 @@ private struct MapScreen: View {
         if model.mapFast {
             model.mapFast = false
             filter = "fast"
-            if let lat = ui.status?.lat ?? ui.myLat, let lon = ui.status?.lon ?? ui.myLon { go(lat, lon, 0.25) }
+            if let lat = ui.status?.lat ?? ui.myLat, let lon = ui.status?.lon ?? ui.myLon {
+                // Far enough out to have the nearest ones in view.
+                go(lat, lon, 2 * model.fastHalfKm() / (111.3 * max(cos(lat * .pi / 180), 0.2)))
+            }
         }
         if focus == nil {
             if let st = ui.status, let lat = st.lat, let lon = st.lon {
@@ -581,10 +583,15 @@ private struct MapScreen: View {
         let chargers = planning ? [] : (filter == "fast" ? ui.chargers.filter { $0.maxKw >= 50 } : ui.chargers)
         var car: CLLocationCoordinate2D? = nil
         if let lat = st?.lat, let lon = st?.lon { car = CLLocationCoordinate2D(latitude: lat, longitude: lon) }
-        let fit = UIEdgeInsets(top: wide ? 110 : safeTop + headHeight + 24, left: wide ? 430 : 36, bottom: wide ? 48 : sheetHeight(1, size.height) + 20, right: 66)
+        // Room for the pins too: they stand on their point, about 45 high.
+        let half = sheetHeight(1, size.height)
+        let fit = UIEdgeInsets(top: wide ? 110 : safeTop + headHeight + 46, left: wide ? 440 : 36, bottom: wide ? 48 : half + 14, right: 66)
+        // With a route on show the plan's sheet counts from the start, before the plan is worked out: the route doesn't move when it comes.
+        let onPhone: CGFloat = planning && p.plan == nil ? half : min(sheet, half)
+        let covered: CGFloat = p.open ? (wide ? 0 : onPhone) : cardHeight + 20
         return ZStack(alignment: .topLeading) {
             CarMap(car: car, carHeading: st?.heading, carName: model.prefs.carName, chargers: chargers, showsUser: platform.locationAllowed, dark: c.isDark, focus: focus,
-                   covered: p.open ? (wide ? 0 : min(sheet, sheetHeight(1, size.height))) : cardHeight + 20, coveredTop: wide && p.open ? 12 : headHeight,
+                   covered: covered, coveredTop: wide && p.open ? 12 : headHeight,
                    route: planning ? p.route : nil, pins: planning ? planPins() : [], fit: fit, onSelectPlan: { selPlan = $0; selected = nil; held = nil }, onDragVia: { p.dragStop($0, $1, $2) },
                    onRegion: { model.loadChargersInView($0, $1, $2, $3) }, satellite: satellite,
                    held: held.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }, onHold: hold) { sel in
