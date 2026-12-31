@@ -1753,12 +1753,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun withCarTripsOnly(list: List<Trip>): List<Trip> {
         val own = no.lionflow.app.model.CarTrips.list()
         if (own.isEmpty()) return list
-        val slack = 20 * 60_000L
-        val extra = own.filter { o ->
-            val a = o.startMillis ?: return@filter false; val b = o.endMillis ?: a
-            list.none { t -> val ta = t.startMillis ?: return@none false; val tb = t.endMillis ?: ta; ta <= b + slack && tb >= a - slack }
-        }
-        return list + extra
+        return list + no.lionflow.app.model.CarTrips.extra(list, own, no.lionflow.app.model.CarTrips.earliestStarts())
     }
 
     private fun loadImportedTrips(): List<Trip> = try {

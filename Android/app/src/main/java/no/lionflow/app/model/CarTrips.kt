@@ -74,6 +74,8 @@ object CarTrips {
             .put("speed", if (b.t > start) km / ((b.t - start) / 3_600_000.0) else 0.0)
             .put("aLat", a.lat ?: JSONObject.NULL).put("aLon", a.lon ?: JSONObject.NULL).put("bLat", b.lat ?: JSONObject.NULL).put("bLon", b.lon ?: JSONObject.NULL)
             .put("estimated", !open.optBoolean("live"))
+        // Only seen afterwards: the drive happened somewhere after the report before it, which may be hours earlier.
+        if (!open.optBoolean("live")) o.put("from", a.t)
         val arr = try { JSONArray(p.getString(ChargePower.key("ctTrips"), "[]")) } catch (_: Exception) { JSONArray() }
         arr.put(o)
         val keep = JSONArray(); val from = maxOf(0, arr.length() - MAX)
@@ -97,5 +99,35 @@ object CarTrips {
                 avgSpeedKmh = o.optDouble("speed", 0.0).takeIf { it > 0 && !o.optBoolean("estimated") },
             )
         }.sortedByDescending { it.startMillis ?: 0L }
+    }
+
+    /**
+     * For each trip that was only seen afterwards, the earliest time it can have started: the car's report before it.
+     * Trips saved before this was kept get a day before their end.
+     */
+    fun earliestStarts(): Map<String, Long> {
+        val p = ChargePower.store() ?: return emptyMap()
+        val arr = try { JSONArray(p.getString(ChargePower.key("ctTrips"), "[]")) } catch (_: Exception) { return emptyMap() }
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optBoolean("estimated") }.associate { o ->
+            o.optString("id") to (o.optLong("from").takeIf { it > 0 } ?: (o.optLong("end") - DAY))
+        }
+    }
+
+    private const val DAY = 86_400_000L
+    private const val SLACK = 20 * 60_000L
+
+    /**
+     * The trips logged from the car that [list] (the carmaker's trips and imports) has nothing for. A trip is left out
+     * when a trip in [list] is at the same time. One that was only seen afterwards (its start estimated) is also left
+     * out when the trips in [list] between [earliest] and its end cover about the same distance: the car reported
+     * only long after those drives, so the odometer moved by all of them at once.
+     */
+    fun extra(list: List<Trip>, own: List<Trip>, earliest: Map<String, Long>): List<Trip> = own.filter { o ->
+        val a = o.startMillis ?: return@filter false
+        val b = o.endMillis ?: a
+        if (list.any { t -> val ta = t.startMillis ?: return@any false; val tb = t.endMillis ?: ta; ta <= b + SLACK && tb >= a - SLACK }) return@filter false
+        val from = earliest[o.id]?.takeIf { it < a } ?: return@filter true
+        val km = list.filter { t -> val ta = t.startMillis ?: return@filter false; ta >= from - SLACK && ta <= b + SLACK }.sumOf { it.distanceKm }
+        !(o.distanceKm > 0 && km >= o.distanceKm * 0.6 && km <= o.distanceKm * 1.4)
     }
 }

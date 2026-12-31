@@ -2054,17 +2054,7 @@ final class AppModel: ObservableObject {
     private func withCarTripsOnly(_ list: [Trip]) -> [Trip] {
         let own = CarTrips.list()
         if own.isEmpty { return list }
-        let slack: Int64 = 20 * 60_000
-        let extra = own.filter { o in
-            guard let a = o.startMillis else { return false }
-            let b = o.endMillis ?? a
-            return !list.contains { t in
-                guard let ta = t.startMillis else { return false }
-                let tb = t.endMillis ?? ta
-                return ta <= b + slack && tb >= a - slack
-            }
-        }
-        return list + extra
+        return list + CarTrips.extra(list, own, CarTrips.earliestStarts())
     }
 
     private func loadImportedTrips() -> [Trip] {

@@ -124,6 +124,8 @@ enum CarTrips {
         o.put("bLat", orNull(b.lat))
         o.put("bLon", orNull(b.lon))
         o.put("estimated", !open.optBoolean("live"))
+        // Only seen afterwards: the drive happened somewhere after the report before it, which may be hours earlier.
+        if !open.optBoolean("live") { o.put("from", a.t) }
         let key = ChargePower.key("ctTrips")
         let arr = (try? JSONArray(p.string(key) ?? "[]")) ?? JSONArray()
         arr.put(o)
@@ -137,6 +139,44 @@ enum CarTrips {
         guard let p = ChargePower.store(), let arr = try? JSONArray(p.string(ChargePower.key("ctTrips")) ?? "[]") else { return [] }
         let trips = arr.objects().map { importedTrip($0, estimatedSpeedHidden: true) }
         return stableSorted(trips) { ($0.startMillis ?? 0) > ($1.startMillis ?? 0) }
+    }
+
+    /// For each trip that was only seen afterwards, the earliest time it can have started: the car's report before it.
+    /// Trips saved before this was kept get a day before their end.
+    static func earliestStarts() -> [String: Int64] {
+        guard let p = ChargePower.store(), let arr = try? JSONArray(p.string(ChargePower.key("ctTrips")) ?? "[]") else { return [:] }
+        var out: [String: Int64] = [:]
+        for o in arr.objects() where o.optBoolean("estimated") {
+            let from = o.optLong("from")
+            out[o.optString("id")] = from > 0 ? from : o.optLong("end") - day
+        }
+        return out
+    }
+
+    private static let day: Int64 = 86_400_000
+    private static let slack: Int64 = 20 * 60_000
+
+    /// The trips logged from the car that `list` (the carmaker's trips and imports) has nothing for. A trip is left out
+    /// when a trip in `list` is at the same time. One that was only seen afterwards (its start estimated) is also left
+    /// out when the trips in `list` between `earliest` and its end cover about the same distance: the car reported
+    /// only long after those drives, so the odometer moved by all of them at once.
+    static func extra(_ list: [Trip], _ own: [Trip], _ earliest: [String: Int64]) -> [Trip] {
+        own.filter { o in
+            guard let a = o.startMillis else { return false }
+            let b = o.endMillis ?? a
+            let same = list.contains { t in
+                guard let ta = t.startMillis else { return false }
+                let tb = t.endMillis ?? ta
+                return ta <= b + slack && tb >= a - slack
+            }
+            if same { return false }
+            guard let from = earliest[o.id], from < a else { return true }
+            let km = list.filter { t in
+                guard let ta = t.startMillis else { return false }
+                return ta >= from - slack && ta <= b + slack
+            }.reduce(0.0) { $0 + $1.distanceKm }
+            return !(o.distanceKm > 0 && km >= o.distanceKm * 0.6 && km <= o.distanceKm * 1.4)
+        }
     }
 
     /// A trip saved by LionFlow itself (logged from the car, or imported from a file): id, start, end, km, min, kwh,
