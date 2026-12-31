@@ -235,6 +235,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var tripsDays = 30
     val hasPin: Boolean get() = remote.hasPin
 
+    /** The fast chargers within 60 km of the car, once they were asked for (see [loadFastChargers]). Up here: the start below already shows chargers. */
+    private var fastNear: List<no.lionflow.app.api.Charger> = emptyList()
+
     init {
         _ui.update { it.copy(lastRefresh = settings.lastRefresh, photoPath = curPhoto(), serviceHistory = loadHistory()) }
         decideStartPhase()
@@ -294,9 +297,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The fast chargers around the car, on the map (from "Car not charging?"). */
     fun showFastChargers() { planner.close(); mapFast = true; showCarOnMap() }
-
-    /** The fast chargers within 60 km of the car, once they were asked for (see [loadFastChargers]). */
-    private var fastNear: List<no.lionflow.app.api.Charger> = emptyList()
 
     /** [list] with the fast chargers further away that it doesn't have. */
     private fun withFast(list: List<no.lionflow.app.api.Charger>): List<no.lionflow.app.api.Charger> {
