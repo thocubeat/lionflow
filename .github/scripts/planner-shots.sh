@@ -57,7 +57,10 @@ walk() {
   tap "Map type"; snap map-type; tap "Map type"
   # A long trip, with charging stops.
   plan_to Trondheim; tap "Trondheim" 6; sleep 60; snap long-plan
-  tap "Trip options"; snap options; adb shell input keyevent KEYCODE_BACK; sleep 1
+  # The row of choices goes on to the right.
+  adb shell input swipe $((W*90/100)) $((H*207/1000)) $((W*30/100)) $((H*207/1000)) 300; sleep 1; snap choices
+  tap "Trip options" 4 && { snap options; adb shell input keyevent KEYCODE_BACK; sleep 1; }
+  adb shell input swipe $((W*30/100)) $((H*207/1000)) $((W*95/100)) $((H*207/1000)) 300; sleep 1
   tap "Add stop"; snap add-stop
   adb shell input text "Hamar"; sleep 5; tap "Hamar" 6; sleep 45; snap with-stop
   adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*12/100)) 300; sleep 2; snap with-stop-tall
