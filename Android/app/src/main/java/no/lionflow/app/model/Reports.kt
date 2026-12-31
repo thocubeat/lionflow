@@ -378,6 +378,15 @@ object Reports {
         val blocks = ArrayList<Block>()
         if (ac.isNotEmpty() && dc.isNotEmpty() && kwh > 0) blocks += Mix(x.tr("Charging energy mix"), listOf("AC" to ac.sumOf { it.kwh } / kwh, "DC" to dc.sumOf { it.kwh } / kwh))
         blocks += Facts(x.tr("Charging in figures"), facts)
+        // How far the car went after each of the last three charges, until the next one (the last: until now).
+        val cycles = all.indices.reversed().take(3).map { i ->
+            val c = all[i]
+            val next = all.getOrNull(i + 1)
+            val km = trips.filter { t -> val s = t.startMillis ?: return@filter false; s >= c.end - 10 * 60_000L && (next == null || s < next.start) }.sumOf { it.distanceKm }
+            val label = x.day(c.start) + " · ${Math.round(c.endPct)} % →" + (next?.let { " ${Math.round(it.startPct)} %" } ?: "")
+            label to (if (next == null) x.tr("{0} so far", x.dist(km)) else x.dist(km))
+        }
+        blocks += Facts(x.tr("Driven between charges"), cycles)
         blocks += Bars(x.tr("Energy charged per month"), "", emptyList(), byMonth)
         blocks += Bars(x.tr("Where you charge"), "", emptyList(), places, color = 1)
         blocks += Bars(x.tr("Battery level when charging starts"), "", emptyList(), starts, color = 2)

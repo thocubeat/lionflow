@@ -93,6 +93,10 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(share, 0.3625, accuracy: 1e-9)
         XCTAssertEqual(facts["Sessions AC / DC"], "1 / 1")
         XCTAssertEqual(facts["Average power AC / DC"], "7.3 kW / 102.0 kW")
+        // Driven after each charge until the next one, newest first: 34 trips since the last, 6 between the two.
+        var cycles: [Reports.Fact] = []
+        for b in p.blocks { if case .facts(let title, let rows) = b, title == "Driven between charges" { cycles = rows } }
+        XCTAssertEqual(cycles, [Reports.Fact(label: "4 Jun 2026 · 80 % →", value: "848 km so far"), Reports.Fact(label: "1 Jun 2026 · 60 % → 10 %", value: "192 km")])
     }
 
     func testNothingToShow() {

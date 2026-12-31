@@ -79,6 +79,9 @@ class ReportsTest {
         val facts = p.blocks.filterIsInstance<Reports.Facts>().first().rows.toMap()
         assertEquals("1 / 1", facts["Sessions AC / DC"])
         assertEquals("7.3 kW / 102.0 kW", facts["Average power AC / DC"])
+        // Driven after each charge until the next one, newest first: 34 trips since the last, 6 between the two.
+        val cycles = p.blocks.filterIsInstance<Reports.Facts>().first { it.title == "Driven between charges" }.rows
+        assertEquals(listOf("4 Jun 2026 · 80 % →" to "848 km so far", "1 Jun 2026 · 60 % → 10 %" to "192 km"), cycles)
     }
 
     @Test fun nothingToShow() {

@@ -481,6 +481,18 @@ enum Reports {
         var blocks: [Block] = []
         if !ac.isEmpty && !dc.isEmpty && kwh > 0 { blocks.append(.mix(title: x.tr("Charging energy mix"), parts: [Part(label: "AC", share: sum(ac) / kwh), Part(label: "DC", share: sum(dc) / kwh)])) }
         blocks.append(.facts(title: x.tr("Charging in figures"), rows: facts))
+        // How far the car went after each of the last three charges, until the next one (the last: until now).
+        let cycles = all.indices.reversed().prefix(3).map { i -> Fact in
+            let c = all[i]
+            let next: Charge? = i + 1 < all.count ? all[i + 1] : nil
+            let km = trips.filter { t in
+                guard let s = t.startMillis else { return false }
+                return s >= c.end - 10 * 60_000 && (next == nil || s < next!.start)
+            }.reduce(0.0) { $0 + $1.distanceKm }
+            let label = x.day(c.start) + " · \(c.endPct.roundToLong) % →" + (next.map { " \($0.startPct.roundToLong) %" } ?? "")
+            return Fact(label: label, value: next == nil ? x.tr("{0} so far", x.dist(km)) : x.dist(km))
+        }
+        blocks.append(.facts(title: x.tr("Driven between charges"), rows: Array(cycles)))
         blocks.append(.bars(title: x.tr("Energy charged per month"), note: "", legend: [], rows: byMonth, color: 0))
         blocks.append(.bars(title: x.tr("Where you charge"), note: "", legend: [], rows: Array(places), color: 1))
         blocks.append(.bars(title: x.tr("Battery level when charging starts"), note: "", legend: [], rows: starts, color: 2))
