@@ -241,6 +241,20 @@ enum Demo {
         return stableSorted(gauged) { ($0.startMillis ?? 0) > ($1.startMillis ?? 0) }
     }
 
+    /// The fill-ups `trips` show, each with a price around 1.85 €/l, except the second newest: it has none, so the
+    /// warning for a borrowed price shows. None for the electric car.
+    static func fills(_ trips: [Trip]) -> [FuelFill] {
+        if kind == "electric" { return [] }
+        var r = KotlinRandom(11)
+        return FuelPrices.mergeTrips([], trips, legacyBefore: 0, legacyPrice: nil).enumerated().map { i, f in
+            var e = f
+            // As the Android app does: no random number is drawn for the one without a price.
+            e.price = i == 1 ? nil : Double(((1.79 + r.nextDouble(0.0, 0.14)) * 1000).roundToLong) / 1000.0
+            e.asked = true
+            return e
+        }
+    }
+
     static func places() -> PlacesConfig {
         PlacesConfig(
             home: ChargePlace(id: "home", name: "Home", address: "Sample street 1, Paris", lat: homeLat, lon: homeLon, price: 0.25),

@@ -31,9 +31,8 @@ object FuelStats {
             Month(start, list.sumOf { it.distanceKm }, list.size, fuelled.sumOf { it.liters ?: 0.0 }, fuelled.sumOf { it.distanceKm }, list.sumOf { it.durationSec ?: 0.0 })
         }.sortedByDescending { it.startMillis }
 
-    /** Litres used by these trips, and what that cost at [pricePerLiter] (null without a price or without fuel figures). */
+    /** Litres used by these trips. */
     fun liters(trips: List<Trip>): Double = trips.sumOf { it.liters ?: 0.0 }
-    fun cost(liters: Double?, pricePerLiter: Double): Double? = if (liters != null && liters > 0 && pricePerLiter > 0) liters * pricePerLiter else null
 
     data class FillUp(val atMillis: Long, val fromPct: Double, val toPct: Double, val liters: Double?, val kmSincePrevious: Double?)
 

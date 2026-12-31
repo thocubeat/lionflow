@@ -115,7 +115,8 @@ data class AppSettings(
     val bannerDriving: Boolean = true,
     val bannerPrivacy: Boolean = true,
     val bannerFog: Boolean = true,
-    val fuelPrice: Double = 0.0,        // price per litre, in the currency used for charging costs; 0 = not set
+    /** The single fuel price older versions had (per litre). Now each fill-up has its own: this one only prices the fill-ups from before. */
+    val fuelPrice: Double = 0.0,
     val tankLiters: Double = 0.0,       // tank size for fill-up litres; 0 = worked out from the fuel gauge
     val fuelUnitMl: Double = 0.0,       // ml per unit of the car's fuel figures (trips and lifetime counter); 0 = worked out
 ) {

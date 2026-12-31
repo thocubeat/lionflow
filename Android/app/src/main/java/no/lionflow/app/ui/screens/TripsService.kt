@@ -27,6 +27,7 @@ import no.lionflow.app.ui.l10n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,6 +107,10 @@ fun TripsScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean) {
     val showFuel = mildHybrid || (avgL != null && (avg == null || no.lionflow.app.ui.Caps.fuel(ui.status))) ||
         (avgL == null && avg == null && no.lionflow.app.ui.Caps.fuel(ui.status))
     val fuelCurrency = no.lionflow.app.model.ChargeLog.places.value.currency
+    val fills by no.lionflow.app.model.FuelLog.fills.collectAsState()
+    val tank = tankFor(s, ui.trips)
+    var openFill by remember { mutableStateOf<no.lionflow.app.model.FuelFill?>(null) }
+    openFill?.let { f -> FillEditDialog(f, fuelCurrency) { openFill = null } }
 
     ScreenColumn(wide) {
         if (!wide) BackLink("Home") { vm.setTab(Tab.Home) }
@@ -208,8 +213,26 @@ fun TripsScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean) {
         if (list.isNotEmpty()) {
             LfCard(padding = PaddingValues(0.dp)) {
                 val fmt = SimpleDateFormat(no.lionflow.app.ui.l10n.TimeFmt.pattern("EEE d MMM · HH:mm"), no.lionflow.app.ui.l10n.L10n.locale)
-                list.take(shown).forEachIndexed { i, t ->
-                    if (i > 0) Divider()
+                // The fill-ups in their place among the trips (newest first), as far back as the trips shown go, and
+                // at the bottom always the one the oldest trip shown is priced by, even when it is older than the period.
+                val shownTrips = list.take(shown)
+                val from = if (list.size > shown) shownTrips.last().startMillis ?: since else since
+                val oldestShown = shownTrips.lastOrNull()?.startMillis
+                val base = oldestShown?.let { t -> fills.filter { it.at <= t }.maxByOrNull { it.at } }
+                val fillsHere = if (no.lionflow.app.ui.Caps.fuel(ui.status)) (fills.filter { it.at in from until until } + listOfNotNull(base)).distinct() else emptyList()
+                // Trips between that fill-up and the oldest trip shown that the period or "Show more" leaves out: a gap mark.
+                val hidden = if (base != null && oldestShown != null && base in fillsHere && base.at < oldestShown)
+                    ui.trips.count { t -> t.startMillis?.let { it > base.at && it < oldestShown } == true } else 0
+                val gap = if (hidden > 0) TripGap(hidden, base!!.at + 1) else null
+                val rows: List<Any> = (shownTrips + fillsHere + listOfNotNull(gap)).sortedByDescending {
+                    when (it) { is no.lionflow.app.model.FuelFill -> it.at; is TripGap -> it.at; else -> (it as no.lionflow.app.model.Trip).startMillis ?: 0L }
+                }
+                rows.forEachIndexed { i, row ->
+                    // A fill-up (or a gap) is its own line between two trips: no dividers next to it.
+                    if (i > 0 && row is no.lionflow.app.model.Trip && rows[i - 1] is no.lionflow.app.model.Trip) Divider()
+                    if (row is TripGap) { TripGapRow(row.trips); return@forEachIndexed }
+                    if (row is no.lionflow.app.model.FuelFill) { FillUpRow(row, tank, fuelCurrency) { openFill = row }; return@forEachIndexed }
+                    val t = row as no.lionflow.app.model.Trip
                     val route = no.lionflow.app.route.Routes.forTrip(ui.routes, t.startMillis, t.endMillis)
                     Row(Modifier.fillMaxWidth().clickable { openTrip = t; openRoute = route }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(c.raisedBlue), contentAlignment = Alignment.Center) { LfIcon(if (route != null) LfIcons.Map else LfIcons.Route, c.blueInk, 20.dp) }
@@ -227,7 +250,10 @@ fun TripsScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean) {
                             if (used != null && battery != null && battery > 0) androidx.compose.material3.Text(
                                 String.format(Locale.US, "−%.0f %% · %s%.1f kWh", used / battery * 100, if (t.energyEstimated) "≈ " else "", used), style = Type.tiny, color = c.muted)
                             t.avgLPer100?.let { Text(FuelEconomy.format(it, s.fuelEconomyUnit), style = Type.tiny, color = c.muted) }
-                            if (s.fuelPrice > 0) t.liters?.let { androidx.compose.material3.Text("≈ " + fuelMoney(it * s.fuelPrice, fuelCurrency), style = Type.tiny, color = c.muted) }
+                            no.lionflow.app.model.FuelPrices.trip(t, fills)?.let { cost ->
+                                androidx.compose.material3.Text("≈ " + fuelMoney(cost.total, fuelCurrency) + if (cost.borrowed) " ⚠" else "",
+                                    style = Type.tiny, color = if (cost.borrowed) c.orangeInk else c.muted)
+                            }
                         }
                     }
                 }
@@ -413,7 +439,8 @@ private fun TripDetail(vm: AppViewModel, trip: no.lionflow.app.model.Trip?, rout
             }
             val energy = trip?.kwh?.takeIf { !mildHybrid && it > 0 }?.let { (if (trip.energyEstimated) "≈ " else "") + String.format(Locale.US, "%.1f kWh", it) }
             val fuel = trip?.liters?.let { String.format(Locale.US, "%.1f l", it) }
-            val fuelCost = trip?.liters?.takeIf { s.fuelPrice > 0 }?.let { "≈ " + fuelMoney(it * s.fuelPrice, no.lionflow.app.model.ChargeLog.places.value.currency) }
+            val fuelPriced = trip?.let { no.lionflow.app.model.FuelPrices.trip(it, no.lionflow.app.model.FuelLog.fills.value) }
+            val fuelCost = fuelPriced?.let { "≈ " + fuelMoney(it.total, no.lionflow.app.model.ChargeLog.places.value.currency) + if (it.borrowed) " ⚠" else "" }
             if (energy != null || fuel != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (energy != null) tile(Modifier.weight(1f), "Energy used", energy)
                 if (fuel != null) tile(Modifier.weight(1f), "Fuel used", fuel)
@@ -424,6 +451,7 @@ private fun TripDetail(vm: AppViewModel, trip: no.lionflow.app.model.Trip?, rout
                 tile(Modifier.weight(1f), "Fuel cost", fuelCost)
                 Spacer(Modifier.weight(1f))
             }
+            if (fuelPriced?.borrowed == true) Text("No price was recorded for some fill-ups: the nearest price is used.", style = Type.tiny, color = c.orangeInk)
             // The battery at the start and the end, and what the energy used costs at the home price (Charging log →
             // places), when both are known.
             val battery = trip?.takeIf { !mildHybrid }?.let { t ->

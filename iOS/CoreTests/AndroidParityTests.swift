@@ -315,8 +315,6 @@ final class AndroidParityTests: ParityTestCase {
         let tank = FuelStats.tankEstimate(trips)
         sameNumber("tankEstimate", tank, w["tank"])
         sameNumber("liters", FuelStats.liters(trips), w["liters"])
-        sameNumber("cost", FuelStats.cost(FuelStats.liters(trips), 21.49), w["cost"])
-        sameNumber("cost without fuel", FuelStats.cost(0.0, 20.0), w["noCost"])
 
         let variants: [(String, Double?)] = [("fillUps", tank), ("fillUps50", 50.0), ("fillUpsNoTank", nil)]
         for (name, size) in variants {

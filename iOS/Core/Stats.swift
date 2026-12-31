@@ -63,12 +63,6 @@ enum FuelStats {
         return sum
     }
 
-    /** What that fuel cost at `pricePerLiter` (nil without a price or without fuel figures). */
-    static func cost(_ liters: Double?, _ pricePerLiter: Double) -> Double? {
-        guard let l = liters, l > 0, pricePerLiter > 0 else { return nil }
-        return l * pricePerLiter
-    }
-
     struct FillUp: Equatable {
         var atMillis: Int64
         var fromPct: Double

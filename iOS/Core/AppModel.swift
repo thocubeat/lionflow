@@ -112,6 +112,7 @@ final class AppServices {
         ChargePower.start(log, settings, vin)
         ChargeLog.savedChargers = { try? String(contentsOf: cacheDir.appendingPathComponent("chargers.json"), encoding: .utf8) }
         ChargeLog.start(log, vin)
+        FuelLog.start(log, vin)
         // "Remember me" off: start every cold launch signed out.
         if !settings.value.rememberMe && api.isSignedIn {
             remote.forget()
@@ -194,6 +195,7 @@ final class AppModel: ObservableObject {
         store.onChange = { @Sendable [weak self] _ in Task { @MainActor in self?.syncPrefs() } }
         tags.onChange = { @Sendable [weak self] in Task { @MainActor in self?.dataVersion += 1 } }
         ChargeLog.onChange = { @Sendable [weak self] in Task { @MainActor in self?.dataVersion += 1 } }
+        FuelLog.onChange = { @Sendable [weak self] in Task { @MainActor in self?.dataVersion += 1 } }
         services.remote.onUnsupported = { @Sendable [weak self] in Task { @MainActor in self?.dataVersion += 1 } }
         let address = services.address
         ChargeLog.addressLookup = { @Sendable lat, lon in await address(lat, lon) }
@@ -444,6 +446,7 @@ final class AppModel: ObservableObject {
         update { $0.carName = self.settings.nameFor(v.vin) ?? ("My " + Brands.current.display) }
         settings.pendingPrograms = ""
         ChargeLog.setVin(v.vin)
+        FuelLog.setVin(v.vin)
         ChargePower.setVin(v.vin)
         services.statusChanged(nil)
         unreachableRetry?.cancel()
@@ -542,6 +545,7 @@ final class AppModel: ObservableObject {
         settings.pendingPrograms = ""
         update { $0.carName = self.settings.nameFor(car.vin, brand) ?? ("My " + brand.display) }
         ChargeLog.setVin(car.vin)
+        FuelLog.setVin(car.vin)
         ChargePower.setVin(car.vin)
         services.statusChanged(nil)
     }
@@ -781,6 +785,7 @@ final class AppModel: ObservableObject {
         settings.saveAccounts(accs.contains { $0.id == cur } ? accs.map { $0.id == cur ? mine : $0 } : accs + [mine])
         if let v = v {
             ChargeLog.setVin(v.vin)
+            FuelLog.setVin(v.vin)
             ChargePower.setVin(v.vin)
             // A car on a newly added account doesn't take the name of the car that was open before (a second car showed the first one's name).
             let brand = Brand.of(s.brand)
@@ -879,6 +884,8 @@ final class AppModel: ObservableObject {
     private func showDemo() {
         Demo.load(services.demo)
         ChargeLog.enterDemo(services.demoLog, Demo.VIN, Demo.sessions(), Demo.places())
+        let demoTrips = Demo.trips()
+        FuelLog.enterDemo(services.demoLog, Demo.VIN, Demo.fills(demoTrips))
         let now = nowMillis()
         try? FileManager.default.removeItem(at: services.cacheDir.appendingPathComponent("demo_photo.jpg"))
         let car = Demo.vehicle
@@ -888,7 +895,7 @@ final class AppModel: ObservableObject {
         next.vehicle = car
         next.vehicles = [car]
         next.status = Demo.status()
-        next.trips = Demo.trips()
+        next.trips = demoTrips
         next.lastRefresh = now
         next.now = now
         ui = next
@@ -899,6 +906,7 @@ final class AppModel: ObservableObject {
     func exitDemo() {
         Demo.setOn(services.demo, false)
         ChargeLog.exitDemo()
+        FuelLog.exitDemo()
         let prev = settings.demoPrevName
         // The demo may have shown another brand: go back to the account's own, or its server is asked as the wrong brand.
         let saved = settings.demoPrevBrand
@@ -958,6 +966,7 @@ final class AppModel: ObservableObject {
             if let v = api.cachedVehicle() {
                 update { $0.carName = self.settings.nameFor(v.vin, Brand.of(next.brand)) ?? ("My " + Brand.of(next.brand).display) }
                 ChargeLog.setVin(v.vin)
+                FuelLog.setVin(v.vin)
                 ChargePower.setVin(v.vin)
             }
             decideStartPhase()
@@ -1932,6 +1941,8 @@ final class AppModel: ObservableObject {
                 self.ui.trips = merged
                 self.ui.tripsLoading = false
                 if let st = self.ui.status { self.ui.status = self.withTripFuel(st, merged) }
+                // The fill-ups the trips show (and, the first time, the ones before this version, at the old price setting).
+                if self.ui.vehicle?.vin == v.vin { FuelLog.syncTrips(merged, self.prefs.fuelPrice) }
                 self.autoTagNow()
             } catch {
                 self.ui.tripsLoading = false
@@ -2113,6 +2124,7 @@ final class AppModel: ObservableObject {
         if !signedIn && settings.activeAccount != api.profile { api.switchProfile(settings.activeAccount) }
         tags.reload(settings.tripTagsJson)
         ChargeLog.reload()
+        FuelLog.reload()
         GarageDoor.all.forEach { $0.reload() }
         services.statusChanged(nil)
         let wasReady = ui.phase == .ready
