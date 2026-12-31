@@ -616,6 +616,34 @@ final class TourTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.0)
         snap("plan-search-latest")
         alive("the latest places")
+        // A few favourites: they lie on a drum that rolls up and down.
+        let box = app.textFields.firstMatch
+        guard box.waitForExistence(timeout: 6) else { return }
+        box.tap()
+        box.typeText("Hamar")
+        Thread.sleep(forTimeInterval: 5.0)
+        for _ in 0..<5 {
+            let star = buttons("Save this place").firstMatch
+            guard star.exists && star.isHittable else { break }
+            star.tap()
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        demo("Map")
+        buttons("Plan a trip").firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        snap("plan-search-favourites")
+        let title = texts("Favourites").firstMatch
+        guard title.exists else { return }
+        let drum = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 60, dy: 110))
+        drum.press(forDuration: 0.05, thenDragTo: drum.withOffset(CGVector(dx: 0, dy: -70)))
+        Thread.sleep(forTimeInterval: 1.2)
+        snap("plan-search-favourites-rolled")
+        demo("Map", "-theme", "light")
+        buttons("Plan a trip").firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        snap("plan-search-favourites-light")
+        demo("Map", "-theme", "dark")
+        alive("the favourites")
     }
 
     /// "Car not charging?" on the Battery page: what to try, in order, and the fast chargers on the map after it.

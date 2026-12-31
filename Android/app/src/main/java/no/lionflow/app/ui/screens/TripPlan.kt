@@ -9,12 +9,14 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import no.lionflow.app.data.AppSettings
+import no.lionflow.app.ui.Reel
 import no.lionflow.app.plan.Place
 import no.lionflow.app.plan.Plan
 import no.lionflow.app.plan.PlanCharger
@@ -246,15 +249,15 @@ private fun Kept(p: Planner, s: AppSettings, withTrips: Boolean, onTrip: (SavedR
     val c = LocalLf.current
     if (p.saved.isNotEmpty()) {
         Heading("Favourites")
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (place in p.saved) Tile(place.name, place.detail, IconStarOn, "Remove from saved places", c.orangeInk, { p.toggleSaved(place) }) { onPick(place) }
+        Reel(p.saved, { it.name + "|" + it.detail + "|" + it.lat + "|" + it.lon }, Modifier.padding(horizontal = 14.dp)) { place, middle ->
+            ReelRow(IconStarOn, c.orangeInk, place.name, place.detail, middle, IconStarOn, "Remove from saved places", c.orangeInk, { p.toggleSaved(place) }) { onPick(place) }
         }
     }
     val trips = p.savedTrips.filter { it.setup != null }
     if (withTrips && trips.isNotEmpty()) {
         Heading("Saved trips")
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (t in trips) Tile(t.name, tripLine(t, s), LfIcons.Close, "Delete", c.muted, { p.deleteTrip(t.id) }) { onTrip(t) }
+        Reel(trips, { it.id }, Modifier.padding(horizontal = 14.dp)) { t, middle ->
+            ReelRow(LfIcons.Route, c.accentInk, t.name, tripLine(t, s), middle, LfIcons.Close, "Delete", c.muted, { p.deleteTrip(t.id) }) { onTrip(t) }
         }
     }
     val latest = p.latest
@@ -283,20 +286,17 @@ private fun PlaceRow(icon: ImageVector, tint: Color, name: String, detail: Strin
     }
 }
 
-/** A favourite or a saved trip: a small card in a row that scrolls sideways. */
+/** A favourite or a saved trip on its drum. What takes it away shows only on the one in the middle, so it isn't touched while rolling. */
 @Composable
-private fun Tile(name: String, detail: String, icon: ImageVector, iconLabel: String, tint: Color, onIcon: () -> Unit, onClick: () -> Unit) {
+internal fun ReelRow(icon: ImageVector, tint: Color, name: String, detail: String, middle: Boolean, end: ImageVector, endLabel: String, endTint: Color, onEnd: () -> Unit, onClick: () -> Unit) {
     val c = LocalLf.current
-    Row(
-        Modifier.width(184.dp).heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(18.dp))
-            .clickable(role = Role.Button, onClick = onClick).padding(start = 14.dp, end = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Plain(name, Type.body.copy(fontWeight = FontWeight.SemiBold), c.text)
+    Row(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = if (middle) 0.16f else 0.08f)), contentAlignment = Alignment.Center) { LfIcon(icon, tint, 16.dp) }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Plain(name, Type.body.copy(fontWeight = if (middle) FontWeight.SemiBold else FontWeight.Medium), if (middle) c.text else c.text2)
             if (detail.isNotBlank()) Plain(detail, Type.tiny, c.muted)
         }
-        IconSpot(icon, iconLabel, tint, 16.dp, 40.dp, onIcon)
+        if (middle) IconSpot(end, endLabel, endTint, 16.dp, 40.dp, onEnd)
     }
 }
 

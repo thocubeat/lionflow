@@ -187,19 +187,17 @@ struct PlanSearch: View {
         }
         if !p.saved.isEmpty {
             Heading(text: "Favourites")
-            tiles {
-                ForEach(Array(p.saved.enumerated()), id: \.offset) { _, place in
-                    Tile(name: place.name, detail: place.detail, icon: "star.fill", iconLabel: "Remove from saved places", tint: c.orangeInk, onIcon: { p.toggleSaved(place) }) { pick(place) }
-                }
-            }
+            Reel(rows: p.saved.map { place in
+                ReelItem(id: "\(place.name)|\(place.detail)|\(place.lat)|\(place.lon)", icon: "star.fill", tint: c.orangeInk, name: place.name, detail: place.detail,
+                         end: "star.fill", endLabel: "Remove from saved places", endTint: c.orangeInk, onEnd: { p.toggleSaved(place) }, onOpen: { pick(place) })
+            }).padding(.horizontal, 14)
         }
         if which == 1 && !p.savedTrips.isEmpty {
             Heading(text: "Saved trips")
-            tiles {
-                ForEach(p.savedTrips) { t in
-                    Tile(name: t.name, detail: tripLine(t, model.prefs), icon: LfIcons.close, iconLabel: "Delete", tint: c.muted, onIcon: { p.deleteTrip(t.id) }) { typing = false; p.openTrip(t) }
-                }
-            }
+            Reel(rows: p.savedTrips.map { t in
+                ReelItem(id: "\(t.id)", icon: LfIcons.route, tint: c.accentInk, name: t.name, detail: tripLine(t, model.prefs),
+                         end: LfIcons.close, endLabel: "Delete", endTint: c.muted, onEnd: { p.deleteTrip(t.id) }, onOpen: { typing = false; p.openTrip(t) })
+            }).padding(.horizontal, 14)
         }
         latest
     }
@@ -214,12 +212,6 @@ struct PlanSearch: View {
             }
         } else if p.saved.isEmpty {
             T("Type an address or a place. Tap the star to save one.").font(LfType.small).foregroundColor(c.muted).ownHeight().padding(20)
-        }
-    }
-
-    private func tiles<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) { content() }.padding(.horizontal, 16)
         }
     }
 }
@@ -255,35 +247,6 @@ private struct PlaceRow: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
-    }
-}
-
-/** A favourite or a saved trip: a small card in a row that scrolls sideways. */
-private struct Tile: View {
-    @Environment(\.lf) private var c
-    let name: String
-    let detail: String
-    let icon: String
-    let iconLabel: String
-    let tint: Color
-    let onIcon: () -> Void
-    let onClick: () -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 1) {
-                Plain(name).font(LfType.label).foregroundColor(c.text).lineLimit(1)
-                if !detail.isEmpty { Plain(detail).font(LfType.tiny).foregroundColor(c.muted).lineLimit(1) }
-            }
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .tap(onClick)
-            IconSpot(icon: icon, label: iconLabel, tint: tint, size: 15, box: 40, action: onIcon)
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 2)
-        .frame(width: 184)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(c.card))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(c.line, lineWidth: 1))
     }
 }
 

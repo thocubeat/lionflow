@@ -82,6 +82,28 @@ walk() {
   adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*25/100)) 500; sleep 1; snap few-chargers-tall-2
   open_map; plan_to Trondheim; tap "Trondheim" 6; sleep 25; tap "Recharge" 4; tap "All networks" 4; tap "Done"; sleep 3
 }
+# Favourites and saved trips, which lie on drums that roll up and down.
+drums() {
+  N=0
+  open_map 14
+  for q in Hamar Bergen; do
+    tap "where to"; sleep 1; snap open-$q; adb shell input text $q; sleep 5; for i in 1 2 3; do tap "Save this place" 3; done; snap stars-$q
+    adb shell input keyevent KEYCODE_BACK; sleep 1; open_map
+  done
+  for q in Lillehammer Drammen Moss; do
+    plan_to $q; tap "$q" 6; sleep 35
+    adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*12/100)) 300; sleep 2
+    for i in 1 2 3 4 5 6 7 8; do tap "Save trip" 1 quiet && break; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*35/100)) 400; sleep 1; done
+    sleep 1; snap save-$q; tap "Exactly as planned" 4; sleep 1; open_map
+  done
+  tap "where to"; sleep 2; snap drums-typing
+  adb shell input keyevent KEYCODE_BACK; sleep 2; snap drums
+  adb shell settings put global animator_duration_scale 1   # so that a flick rolls on
+  adb shell input swipe $((W/2)) $((H*28/100)) $((W/2)) $((H*21/100)) 500; sleep 2; snap drums-rolled
+  adb shell input swipe $((W/2)) $((H*30/100)) $((W/2)) $((H*19/100)) 60; snap drums-rolling; sleep 2; snap drums-end
+  adb shell settings put global animator_duration_scale 0
+}
+PRE=drums-; W=1080; H=2400; adb shell wm size ${W}x$H; adb shell wm density 420; sleep 3; drums
 PRE=phone-; W=1080; H=2400; adb shell wm size ${W}x$H; adb shell wm density 420; sleep 3; walk
 PRE=small-; W=1080; H=1920; adb shell wm size ${W}x$H; adb shell wm density 420; sleep 3
 N=0; open_map; snap map; plan_to Trondheim; tap "Trondheim" 6; sleep 50; snap plan
