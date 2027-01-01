@@ -56,7 +56,7 @@ final class TourTests: XCTestCase {
         if phone {
             let labels = app.staticTexts.matching(NSPredicate(format: "label == %@", "Battery")).allElementsBoundByIndex
             let top = try XCTUnwrap(labels.map { $0.frame.minY }.min(), "Home has no battery")
-            let up = top - (app.frame.height < 700 ? 58 : 132)
+            let up = top - (app.frame.height < 700 ? 58 : 116)
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.7))
             // The first few points of a drag only tell the page that it is one.
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -(up + 10))), withVelocity: .slow, thenHoldForDuration: 0.4)
