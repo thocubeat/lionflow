@@ -88,6 +88,12 @@ object Reports {
         fun cal(ms: Long): Calendar = Calendar.getInstance(u.zone).apply { timeInMillis = ms }
         fun monthKey(ms: Long): Int = cal(ms).let { it.get(Calendar.YEAR) * 12 + it.get(Calendar.MONTH) }
         fun dayKey(ms: Long): Int = cal(ms).let { it.get(Calendar.YEAR) * 400 + it.get(Calendar.DAY_OF_YEAR) }
+        /** How many midnights lie between two moments: a late trip and an early one the day after are one day apart. */
+        fun daysBetween(a: Long, b: Long): Int {
+            fun midnight(ms: Long) = cal(ms).apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+            // Rounded: the day the clocks change is an hour shorter or longer.
+            return Math.round((midnight(b) - midnight(a)) / 86_400_000.0).toInt()
+        }
         /** "0–5°C" from Celsius edges; open at either end with null. */
         fun tempRange(lo: Double?, hi: Double?): String {
             fun n(c: Double) = if (u.fahrenheit) Math.round(c * 9 / 5 + 32).toString() else Math.round(c).toString()
@@ -136,7 +142,7 @@ object Reports {
         val timedKm = trips.filter { (it.durationSec ?: 0.0) > 0 }.sumOf { it.distanceKm }
         val energy = trips.sumOf { x.energy(it) ?: 0.0 }
         val days = trips.map { x.dayKey(it.startMillis!!) }.distinct().size
-        val span = ((last - first) / 86_400_000L).toInt() + 1
+        val span = x.daysBetween(first, last) + 1
         val facts = ArrayList<Pair<String, String>>()
         if (sec > 0) facts += x.tr("Time driving") to x.dur(sec / 60)
         if (energy > 0) facts += x.tr(if (x.fuel) "Fuel used" else "Energy used") to "${n0(energy)} ${x.unit}"

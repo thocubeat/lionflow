@@ -59,6 +59,19 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(weekdays?.last?.label, "Sunday")
     }
 
+    /// A late trip and an early one the next day are on two days of two, never "2 of 1".
+    func testDaysWithDrivingNeverPassThePeriod() {
+        func trip(_ id: String, _ at: Int64) -> Trip {
+            Trip(id: id, startMillis: at, endMillis: at + 720_000, distanceKm: 10, durationSec: 720, kwh: 2, avgKwhPer100: 20, avgSpeedKmh: 50)
+        }
+        let input = Reports.Input(trips: [trip("late", start + 23 * 3_600_000), trip("early", start + day + 3_600_000)], charges: [],
+                                  tempAt: { _ in nil }, carName: "Car", batteryKwh: 73, fuel: false, currency: "kr")
+        let facts = Reports.build(input, units).pages[0].blocks.flatMap { block -> [Reports.Fact] in
+            if case .facts(_, let rows) = block { return rows } else { return [] }
+        }
+        XCTAssertEqual(facts.first { $0.label == "Days with driving" }?.value, "2 of 2")
+    }
+
     func testTemperaturePageNeedsTemperatures() {
         XCTAssertTrue(Reports.build(input(), units).pages[1].blocks.isEmpty)
         let cut = start + 10 * day

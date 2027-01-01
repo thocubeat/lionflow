@@ -43,6 +43,15 @@ class ReportsTest {
         assertEquals("Sunday", weekdays.rows[6].label)
     }
 
+    /** A late trip and an early one the next day are on two days of two, never "2 of 1". */
+    @Test fun daysWithDrivingNeverPassThePeriod() {
+        val late = trip(0, 10.0, 2.0, 50.0, start + 23 * 3_600_000L)
+        val early = trip(1, 10.0, 2.0, 50.0, start + day + 3_600_000L)
+        val r = Reports.build(Reports.Input(listOf(late, early), emptyList(), { null }, "Car", 73.0, false, "kr"), units)
+        val facts = r.pages[0].blocks.filterIsInstance<Reports.Facts>().flatMap { it.rows }
+        assertEquals("2 of 2", facts.first { it.first == "Days with driving" }.second)
+    }
+
     @Test fun temperaturePageNeedsTemperatures() {
         val none = Reports.build(input(), units).pages[1]
         assertTrue(none.blocks.isEmpty())

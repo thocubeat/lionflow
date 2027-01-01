@@ -137,6 +137,11 @@ enum Reports {
         }
         func monthKey(_ ms: Int64) -> Int { let p = parts(ms); return (p.year ?? 0) * 12 + (p.month ?? 1) - 1 }
         func dayKey(_ ms: Int64) -> Int { let p = parts(ms); return (p.year ?? 0) * 400 + (p.month ?? 1) * 32 + (p.day ?? 1) }
+        /** How many midnights lie between two moments: a late trip and an early one the day after are one day apart. */
+        func daysBetween(_ a: Int64, _ b: Int64) -> Int {
+            func midnight(_ ms: Int64) -> Date { cal.startOfDay(for: Date(timeIntervalSince1970: Double(ms) / 1000)) }
+            return cal.dateComponents([.day], from: midnight(a), to: midnight(b)).day ?? 0
+        }
         /** 0 = Monday … 6 = Sunday. */
         func weekday(_ ms: Int64) -> Int { ((parts(ms).weekday ?? 1) + 5) % 7 }
         func hour(_ ms: Int64) -> Int { parts(ms).hour ?? 0 }
@@ -212,7 +217,7 @@ enum Reports {
         let timedKm = km(trips.filter { ($0.durationSec ?? 0.0) > 0 })
         let energy = trips.reduce(0.0) { $0 + (x.energy($1) ?? 0.0) }
         let days = Set(trips.map { x.dayKey($0.startMillis ?? 0) }).count
-        let span = Int((last - first) / 86_400_000) + 1
+        let span = x.daysBetween(first, last) + 1
         var facts: [Fact] = []
         if sec > 0 { facts.append(Fact(label: x.tr("Time driving"), value: x.dur(sec / 60))) }
         if energy > 0 { facts.append(Fact(label: x.tr(x.fuel ? "Fuel used" : "Energy used"), value: "\(n0(energy)) \(x.unit)")) }
