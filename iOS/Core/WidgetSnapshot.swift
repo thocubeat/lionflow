@@ -24,6 +24,9 @@ struct WidgetSnapshot: Codable, Equatable {
     var cabinText = "—"
     var outsideText = "—"
     var place: String? = nil
+    /// How many cars the account has (nil in a snapshot from an older app): the Lock Screen widget names the car only
+    /// when there is more than one.
+    var cars: Int? = nil
     /// The car's photo from the app, copied to the shared folder (see `WidgetShelf.photoURL`): which photo it is, so
     /// the widget draws again when it changes. Nil when there is no photo.
     var photoStamp: String? = nil

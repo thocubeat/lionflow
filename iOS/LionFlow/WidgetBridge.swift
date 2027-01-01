@@ -92,6 +92,7 @@ final class WidgetBridge {
         default: break
         }
         w.signedIn = true
+        w.cars = ui.vehicles.count
         guard let st = ui.status else {
             w.note = tr("Tap ↻ to load your car")
             return w

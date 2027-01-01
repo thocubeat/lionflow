@@ -37,6 +37,18 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(back, w)
     }
 
+    /// The number of cars came later (#91): a snapshot written by an older app has none, and still reads.
+    func testTheNumberOfCarsIsKeptAndMayBeMissing() throws {
+        var w = WidgetSnapshot()
+        w.cars = 2
+        let data = try JSONEncoder().encode(w)
+        XCTAssertEqual(try JSONDecoder().decode(WidgetSnapshot.self, from: data).cars, 2)
+        var old = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        old.removeValue(forKey: "cars")
+        let back = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertNil(back.cars)
+    }
+
     /// A launch that never read the car (locked, still loading) has no data: the widget must keep showing the
     /// last known battery and range with their own "Updated … ago", not "No data yet".
     func testAnEmptySnapshotDoesNotWipeTheLastKnownValues() {

@@ -140,33 +140,70 @@ struct CarWidgetView: View {
         }
     }
 
+    /// The Lock Screen draws accessory widgets "vibrant": every colour becomes the same flat white or grey, so these
+    /// views use only system styles and weight, size and the ring to tell things apart (#91).
+    /// Round: a ring filled to the battery (or tank) level, with the range in the middle; a bolt or fan above the
+    /// number while charging or pre-heating.
     @available(iOS 16.0, *)
     private var accessoryCircular: some View {
-        VStack(spacing: 1) {
-            Image(systemName: !snap.hasData ? "car.fill" : (snap.charging ? "bolt.fill" : "battery.100"))
-                .font(.system(size: !snap.hasData ? 20 : 14)).foregroundColor(WColor.accent)
-            if snap.hasData {
-                Text(verbatim: snap.batteryText).font(.system(size: 20, weight: .bold)).foregroundColor(WColor.text)
+        let range = snap.rangeText.replacingOccurrences(of: "≈", with: "")
+        let hasRange = snap.hasData && !range.isEmpty && !range.hasPrefix("—")
+        let hasBattery = snap.hasData && snap.battery != nil && !snap.batteryText.hasPrefix("—")
+        return Group {
+            if !snap.hasData {
+                ZStack {
+                    AccessoryWidgetBackground()
+                    Image(systemName: "car.fill").font(.system(size: 20, weight: .semibold))
+                }
+            } else {
+                Gauge(value: min(max(snap.battery ?? 0, 0), 100), in: 0...100) {
+                    Text(verbatim: snap.batteryLabel)
+                } currentValueLabel: {
+                    VStack(spacing: 0) {
+                        if snap.charging || snap.precond {
+                            Image(systemName: snap.charging ? "bolt.fill" : "wind").font(.system(size: 9, weight: .bold))
+                        }
+                        if hasRange {
+                            Text(verbatim: range).font(.system(size: 16, weight: .bold))
+                            Text(verbatim: snap.rangeUnit.trimmingCharacters(in: .whitespaces)).font(.system(size: 9, weight: .semibold))
+                        } else {
+                            // No range from the car: the level itself in the middle.
+                            Text(verbatim: hasBattery ? snap.batteryText : "—").font(.system(size: 16, weight: .bold))
+                            Text(verbatim: hasBattery ? "%" : "").font(.system(size: 9, weight: .semibold))
+                        }
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
             }
         }
+        .widgetAccentable()
     }
 
+    /// Rectangle: the level and range big and bold, then what the car is doing. The car's name only when the
+    /// account has several cars (your own Lock Screen needs no name for one car).
     @available(iOS 16.0, *)
     private var accessoryRectangular: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 1) {
             if !snap.hasData {
                 // Nothing read yet: say what to do, instead of a row of dashes. A snapshot the app wrote without
                 // data carries its own line, in the user's language.
-                Text(verbatim: snap.name).font(.system(size: 12, weight: .semibold)).foregroundColor(WColor.text)
+                Text(verbatim: snap.name).font(.system(size: 15, weight: .bold)).foregroundStyle(.primary).lineLimit(1)
                 Text(verbatim: entry.noShelf ? "Open LionFlow once" : entry.snap == nil ? "Open LionFlow to load your car" : (snap.note ?? snap.noData))
-                    .font(.system(size: 11)).foregroundColor(WColor.muted).lineLimit(2)
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(2)
             } else {
-                Text(verbatim: snap.name).font(.system(size: 12, weight: .semibold)).foregroundColor(WColor.text)
-                Text(verbatim: snap.batteryText + " % · " + snap.rangeText + snap.rangeUnit).font(.system(size: 14)).foregroundColor(WColor.accent)
+                if (snap.cars ?? 1) > 1 {
+                    Text(verbatim: snap.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Text(verbatim: snap.batteryText + " % · " + snap.rangeText + snap.rangeUnit)
+                    .font(.system(size: 17, weight: .bold)).foregroundStyle(.primary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .widgetAccentable()
                 Text(verbatim: snap.charging || snap.precond ? snap.chargeLine : snap.updatedLine(now: nowMs, short: true))
-                    .font(.system(size: 11)).foregroundColor(WColor.muted).lineLimit(1)
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// One line above the clock: "🚙 76 % · ≈312 km · 4°C" (a bolt while charging); the outside temperature is
