@@ -94,7 +94,7 @@ struct CarTimeline: TimelineProvider {
 
     static let sample: WidgetSnapshot = {
         var w = WidgetSnapshot()
-        w.signedIn = true; w.hasData = true; w.name = "My Peugeot"
+        w.signedIn = true; w.hasData = true; w.name = "My car"
         w.battery = 76; w.batteryText = "76"; w.rangeText = "≈312"; w.rangeUnit = " km"
         w.plugged = true; w.charging = true; w.chargeLine = "Charging 7.2 kW · 1 h 20 min left"
         w.cabinText = "Not heating"; w.outsideText = "4°C"; w.place = "Home"

@@ -81,7 +81,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     private func showSample() {
         let fuel = ProcessInfo.processInfo.arguments.contains("-fuel")
         let sample: [String: Any] = [
-            "name": fuel ? "My Opel" : "My Peugeot", "cars": 2, "battery": fuel ? "58 %" : "64 %", "range": fuel ? "≈ 520 km" : "≈ 312 km",
+            "name": fuel ? "Family car" : "My car", "cars": 2, "battery": fuel ? "58 %" : "64 %", "range": fuel ? "≈ 520 km" : "≈ 312 km",
             "fuel": fuel, "locked": true, "status": fuel ? "" : "Charging at 7.4 kW", "place": "Home", "today": "42 km", "yesterday": "18 km",
             "updated": "2 min ago", "hide": [String](),
             "extras": [["label": "Doors", "value": "Locked"], ["label": "Odometer", "value": "13,412 km"]],

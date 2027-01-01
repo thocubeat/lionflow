@@ -39,7 +39,7 @@ final class TourTests: XCTestCase {
         XCTAssertTrue(tap("Garage door"), "no garage door under Integrations")
         see("How does it open?")
         snap("garage-choose")
-        XCTAssertTrue(tap("Phone call"), "a phone call can't be chosen")
+        XCTAssertTrue(tap("Openers with a SIM card"), "a phone call can't be chosen")
         see("The door's phone number")
         snap("garage-phone")
         alive("the garage door")
@@ -589,9 +589,9 @@ final class TourTests: XCTestCase {
             buttons("Charging networks").firstMatch.tap()
             Thread.sleep(forTimeInterval: 1.0)
             snap("plan-networks")
-            let one = buttons("Ionity").firstMatch
-            XCTAssertTrue(one.waitForExistence(timeout: 5), "the charging networks don't open")
-            if one.exists { one.tap() }
+            // A stop in the plan behind the sheet can have the network's name too: the one that can be tapped is meant.
+            XCTAssertTrue(buttons("Ionity").firstMatch.waitForExistence(timeout: 5), "the charging networks don't open")
+            buttons("Ionity").allElementsBoundByIndex.first { $0.isHittable }?.tap()
             snap("plan-networks-picked")
             app.buttons["Done"].firstMatch.tap()
             Thread.sleep(forTimeInterval: 4.0)
