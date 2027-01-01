@@ -20,6 +20,7 @@ import no.lionflow.app.car.ui.GaragePaint
 import no.lionflow.app.car.ui.Hit
 import no.lionflow.app.car.ui.Kit
 import no.lionflow.app.car.ui.Tone
+import no.lionflow.app.door.DoorCall
 import no.lionflow.app.door.DoorSlot
 import no.lionflow.app.door.DoorState
 import no.lionflow.app.door.GarageDoor
@@ -29,7 +30,9 @@ import no.lionflow.app.ui.l10n.tr
 private fun Screen.garage(door: DoorSlot, open: Boolean?) {
     val ctx = carContext
     val say: (String) -> Unit = { msg -> try { CarToast.makeText(ctx, tr(msg), CarToast.LENGTH_LONG).show() } catch (_: Exception) {} }
-    if (open == null) door.toggleThen(say) else door.sendThen(open, say)
+    // Not allowed to call by itself: the car's own dialler comes up with the number, and calls from there.
+    if (door.rung && !DoorCall.allowed(ctx)) { try { ctx.startCarApp(DoorCall.dialler(door.secrets().secret)) } catch (_: Exception) { door.toggleThen(say) } }
+    else if (open == null) door.toggleThen(say) else door.sendThen(open, say)
     try { screenManager.pop() } catch (_: Exception) {}
 }
 
@@ -77,7 +80,7 @@ internal class GarageScreen(ctx: CarContext, ui: CarUi, door: DoorSlot? = null) 
         val (status, tone) = garageStatus(d)
         val open = d.state.value == DoorState.OPEN
         // ismartgate and Gogogate 2: one button, like their remote.
-        val choices = if (d.oneButton) listOf(GarageModel.Choice("toggle", tr("Open / close"), R.drawable.ic_car_garage, main = true), cancel)
+        val choices = if (d.oneButton) listOf(GarageModel.Choice("toggle", tr(if (d.rung) "Call" else "Open / close"), R.drawable.ic_car_garage, main = true), cancel)
         else listOf(GarageModel.Choice("open", tr("Open"), main = !open), GarageModel.Choice("close", tr("Close"), main = open), cancel)
         GaragePaint.draw(c, k, GarageModel(d.title(), status, tone, choices), pressed, hits)
     }
@@ -123,7 +126,7 @@ internal class GarageListScreen(ctx: CarContext, door: DoorSlot? = null) : Scree
             return ListTemplate.Builder().setTitle(tr("Garage door")).setHeaderAction(Action.BACK).setSingleList(list.build()).build()
         }
         if (d.oneButton) {
-            list.addItem(Row.Builder().setTitle(tr("Open / close")).setImage(carContext.icon(R.drawable.ic_car_garage)).setOnClickListener { garage(d, null) }.build())
+            list.addItem(Row.Builder().setTitle(tr(if (d.rung) "Call" else "Open / close")).setImage(carContext.icon(R.drawable.ic_car_garage)).setOnClickListener { garage(d, null) }.build())
         } else {
             list.addItem(Row.Builder().setTitle(tr("Open")).setImage(carContext.icon(R.drawable.ic_car_garage)).setOnClickListener { garage(d, true) }.build())
             list.addItem(Row.Builder().setTitle(tr("Close")).setImage(carContext.icon(R.drawable.ic_car_garage)).setOnClickListener { garage(d, false) }.build())

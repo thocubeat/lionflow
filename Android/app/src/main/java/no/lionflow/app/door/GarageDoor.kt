@@ -26,7 +26,7 @@ import no.lionflow.app.ui.l10n.tr
  */
 object GarageDoor : DoorSlot(1) {
     /** The openers to choose from, in the order they are offered. */
-    val KINDS = listOf("ismartgate" to "ismartgate", "gogogate2" to "Gogogate 2", "homeassistant" to "Home Assistant", "links" to "Web links")
+    val KINDS = listOf("ismartgate" to "ismartgate", "gogogate2" to "Gogogate 2", "homeassistant" to "Home Assistant", "links" to "Web links", "phone" to "Phone call")
 
     /**
      * [host]: the opener's or Home Assistant's address; [door]: which door on it; [doorName]: its name on the opener, to
@@ -34,7 +34,7 @@ object GarageDoor : DoorSlot(1) {
      */
     data class Config(val kind: String, val host: String = "", val user: String = "", val door: String = "1", val doorName: String = "", val name: String = "")
 
-    /** What the setup form holds besides [Config]: the password or token, and the two links. */
+    /** What the setup form holds besides [Config]: the password or token (for "phone": the number to call), and the two links. */
     data class Secrets(val secret: String = "", val openUrl: String = "", val closeUrl: String = "")
 
     /** The second door or gate (optional). */
@@ -49,8 +49,13 @@ object GarageDoor : DoorSlot(1) {
     /** True when at least one door is set up. */
     val anyConfigured: Boolean get() = all.any { it.configured }
 
+    /** Makes the phone call, for an opener that is rung. */
+    internal var dial: (String) -> Unit = { throw DoorException("This device can't make phone calls") }
+
     /** Sets up both doors from what is stored. */
     fun initAll(ctx: Context, log: (String) -> Unit) {
+        val app = ctx.applicationContext ?: ctx
+        dial = { DoorCall.place(app, it) }
         this.init(ctx, log)
         second.init(ctx, log)
     }
@@ -59,6 +64,7 @@ object GarageDoor : DoorSlot(1) {
         "ismartgate" -> GateApi(c.host, c.user, s.secret, ismartgate = true)
         "gogogate2" -> GateApi(c.host, c.user, s.secret, ismartgate = false)
         "homeassistant" -> HomeAssistantApi(c.host, s.secret)
+        "phone" -> CallApi(s.secret, dial)
         else -> LinksApi(s.openUrl.trim(), s.closeUrl.trim())
     }
 
@@ -161,7 +167,7 @@ open class DoorSlot internal constructor(val number: Int) {
     suspend fun refresh(force: Boolean = false) {
         val svc = current() ?: return
         val c = _config.value ?: return
-        if (c.kind == "links") { settle(DoorState.UNKNOWN); return }
+        if (c.kind == "links" || c.kind == "phone") { settle(DoorState.UNKNOWN); return }
         if (!force && System.currentTimeMillis() - lastRead < 15_000L) return
         lastRead = System.currentTimeMillis()
         val read = try { lock.withLock { svc.state(c.door) } } catch (_: Exception) { return }
@@ -190,7 +196,10 @@ open class DoorSlot internal constructor(val number: Int) {
         _busy.value = true
         return try {
             val sent = lock.withLock { svc.set(c.door, open) }
-            if (!sent) {
+            if (c.kind == "phone") {
+                log("$tag: called")
+                "Calling the garage door"
+            } else if (!sent) {
                 settle(if (open) DoorState.OPEN else DoorState.CLOSED)
                 log("$tag: already ${if (open) "open" else "closed"} (${c.kind})")
                 if (open) "The garage door is already open" else "The garage door is already closed"
@@ -213,9 +222,12 @@ open class DoorSlot internal constructor(val number: Int) {
 
     /**
      * ismartgate and Gogogate 2 have one button per door, like their remote, so the car shows one "Open / close"
-     * button for them instead of two.
+     * button for them instead of two. The same for a door that is rung: every call is the same.
      */
-    val oneButton: Boolean get() = _config.value?.kind.let { it == "ismartgate" || it == "gogogate2" }
+    val oneButton: Boolean get() = _config.value?.kind.let { it == "ismartgate" || it == "gogogate2" || it == "phone" }
+
+    /** The door is opened and closed by calling it. */
+    val rung: Boolean get() = _config.value?.kind == "phone"
 
     /** Presses the opener's one button: a closed door opens, an open one closes, a moving one stops. */
     suspend fun toggle(): String {

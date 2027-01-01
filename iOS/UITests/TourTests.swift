@@ -32,6 +32,19 @@ final class TourTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2.5)
     }
 
+    /// Setting up a garage door that is rung: choose how it opens, then only the field for that.
+    func test14GarageDoorByPhone() {
+        demo("Settings")
+        XCTAssertTrue(tap("Integrations"), "Settings has no \"Integrations\" in its menu")
+        XCTAssertTrue(tap("Garage door"), "no garage door under Integrations")
+        see("How does it open?")
+        snap("garage-choose")
+        XCTAssertTrue(tap("Phone call"), "a phone call can't be chosen")
+        see("The door's phone number")
+        snap("garage-phone")
+        alive("the garage door")
+    }
+
     /** Settings, on one of the pages its menu opens. */
     private func settings(_ page: String) {
         demo("Settings")

@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Ringing a garage door with a SIM card (optional, asked for when it is set up). Tablets without a phone can still have LionFlow. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Lets LionFlow set a phone alarm for when the car reaches the charge target -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />

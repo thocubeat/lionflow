@@ -289,14 +289,21 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
         }
         var actions: [CPAlertAction] = []
-        if door.oneButton {
+        if door.rung {
+            // CarPlay makes the call itself.
+            actions.append(CPAlertAction(title: tr("Call"), style: .default) { _ in
+                c.dismissTemplate(animated: true, completion: nil)
+                let car = UIApplication.shared.connectedScenes.compactMap { $0 as? CPTemplateApplicationScene }.first
+                if let url = CallApi.url(door.savedSecrets().secret) { car?.open(url, options: nil, completionHandler: nil) }
+            })
+        } else if door.oneButton {
             actions.append(CPAlertAction(title: tr("Open / close"), style: .default) { _ in run { await door.toggle() } })
         } else {
             actions.append(CPAlertAction(title: tr("Open"), style: .default) { _ in run { await door.send(true) } })
             actions.append(CPAlertAction(title: tr("Close"), style: .default) { _ in run { await door.send(false) } })
         }
         actions.append(CPAlertAction(title: tr("Cancel"), style: .cancel) { _ in c.dismissTemplate(animated: true, completion: nil) })
-        let message = tr(state == .open ? "The door is open. What do you want to do?" : state == .closed ? "The door is closed. What do you want to do?" : "Do you want to open or close the garage door?")
+        let message = tr(door.rung ? "Call the garage door? It opens or closes by itself." : state == .open ? "The door is open. What do you want to do?" : state == .closed ? "The door is closed. What do you want to do?" : "Do you want to open or close the garage door?")
         c.presentTemplate(CPActionSheetTemplate(title: door.title, message: message, actions: actions), animated: true, completion: nil)
     }
 

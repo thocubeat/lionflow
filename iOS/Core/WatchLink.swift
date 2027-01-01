@@ -140,7 +140,8 @@ final class WatchLink: @unchecked Sendable {
         let door = GarageDoor.shared
         // The order of the watch's rows, as chosen on the phone (Settings → Home screens → Watch).
         _ = j.put("order", JSONArray(HomeLayout.ordered(HomeLayout.watchAll, services.settings.value.watchOrder).map { $0.id }))
-        guard door.configured, !HomeLayout.hidden(services.settings.value.watchHidden).contains("garage") else { return j.put("garage", JSONValue.null) }
+        // A door that is rung isn't on the watch: an iPhone only calls after a yes on its own screen.
+        guard door.configured, !door.rung, !HomeLayout.hidden(services.settings.value.watchHidden).contains("garage") else { return j.put("garage", JSONValue.null) }
         await door.refresh()
         return j.put("garage", JSONObject().put("state", tr(GarageDoor.label(door.state))).put("one", door.oneButton))
     }

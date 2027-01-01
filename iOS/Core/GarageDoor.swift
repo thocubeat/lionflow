@@ -419,6 +419,37 @@ final class LinksApi: DoorService, @unchecked Sendable {
     }
 }
 
+// MARK: A phone call
+
+/// An opener with a SIM card (GSM): it moves the door when a number it knows calls, and doesn't pick up, so the call costs
+/// nothing. There is no state to read, and the same call opens and closes. The iPhone asks before it calls.
+final class CallApi: DoorService, @unchecked Sendable {
+    private let number: String
+
+    init(_ number: String) { self.number = Self.clean(number) }
+
+    /** The number without spaces and signs: digits, with a "+" in front if there was one. */
+    static func clean(_ typed: String) -> String {
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (t.hasPrefix("+") ? "+" : "") + t.filter { $0.isNumber }
+    }
+
+    static func url(_ number: String) -> URL? { URL(string: "tel:" + clean(number)) }
+
+    func doors() async throws -> [Door] {
+        if number.filter({ $0.isNumber }).count < 5 { throw DoorError("The phone number doesn't look right") }
+        return [Door(id: "1", name: "", state: .unknown)]
+    }
+
+    func state(_ door: String) async throws -> DoorState { .unknown }
+
+    func set(_ door: String, open: Bool) async throws -> Bool {
+        _ = try await doors()
+        guard let url = Self.url(number), await GarageDoor.dial(url) else { throw DoorError("This device can't make phone calls") }
+        return true
+    }
+}
+
 // MARK: The garage door
 
 /// The garage door: which opener it is (set up in Settings), where the door stands, and opening and closing it.
@@ -452,7 +483,10 @@ final class GarageDoor: @unchecked Sendable {
     }
 
     /** The openers to choose from, in the order they are offered. */
-    static let kinds: [(String, String)] = [("ismartgate", "ismartgate"), ("gogogate2", "Gogogate 2"), ("homeassistant", "Home Assistant"), ("links", "Web links")]
+    static let kinds: [(String, String)] = [("ismartgate", "ismartgate"), ("gogogate2", "Gogogate 2"), ("homeassistant", "Home Assistant"), ("links", "Web links"), ("phone", "Phone call")]
+
+    /** Hands a phone number to the iPhone, for an opener that is rung (set by the app). False when it can't call. */
+    static var dial: (URL) async -> Bool = { _ in false }
 
     /// `host`: the opener's or Home Assistant's address; `door`: which door on it; `doorName`: its name on the opener,
     /// to show; `name`: the person's own name for it ("" for the usual one).
@@ -465,7 +499,7 @@ final class GarageDoor: @unchecked Sendable {
         var name = ""
     }
 
-    /** What the setup form holds besides `Config`: the password or token, and the two links. */
+    /** What the setup form holds besides `Config`: the password or token (for "phone": the number to call), and the two links. */
     struct Secrets: Equatable {
         var secret = ""
         var openUrl = ""
@@ -549,6 +583,7 @@ final class GarageDoor: @unchecked Sendable {
         case "ismartgate": return GateApi(c.host, c.user, s.secret, ismartgate: true)
         case "gogogate2": return GateApi(c.host, c.user, s.secret, ismartgate: false)
         case "homeassistant": return HomeAssistantApi(c.host, s.secret)
+        case "phone": return CallApi(s.secret)
         default: return LinksApi(s.openUrl, s.closeUrl)
         }
     }
@@ -616,7 +651,7 @@ final class GarageDoor: @unchecked Sendable {
     /** Reads where the door stands (at most every 15 seconds unless `force`). */
     func refresh(force: Bool = false) async {
         guard let svc = current(), let c = config else { return }
-        if c.kind == "links" { settle(.unknown); return }
+        if c.kind == "links" || c.kind == "phone" { settle(.unknown); return }
         let now = Date().timeIntervalSince1970
         let skip: Bool = locked {
             if !force && now - lastRead < 15 { return true }
@@ -671,6 +706,10 @@ final class GarageDoor: @unchecked Sendable {
         defer { end() }
         do {
             let sent = try await svc.set(c.door, open: open)
+            if c.kind == "phone" {
+                log("\(tag): called")
+                return "Calling the garage door"
+            }
             if !sent {
                 settle(open ? .open : .closed)
                 log("\(tag): already \(open ? "open" : "closed") (\(c.kind))")
@@ -687,8 +726,11 @@ final class GarageDoor: @unchecked Sendable {
     }
 
     /// ismartgate and Gogogate 2 have one button per door, like their remote, so they get one "Open / close" button
-    /// instead of two.
-    var oneButton: Bool { ["ismartgate", "gogogate2"].contains(config?.kind ?? "") }
+    /// instead of two. The same for a door that is rung: every call is the same.
+    var oneButton: Bool { ["ismartgate", "gogogate2", "phone"].contains(config?.kind ?? "") }
+
+    /** The door is opened and closed by calling it. */
+    var rung: Bool { config?.kind == "phone" }
 
     /** Presses the opener's one button: a closed door opens, an open one closes, a moving one stops. */
     func toggle() async -> String {

@@ -159,4 +159,12 @@ final class WatchOrderTests: XCTestCase {
         XCTAssertEqual(HomeLayout.ids(HomeLayout.move(HomeLayout.watchAll, "", "place", up: true, applies: { _ in true })).prefix(5),
                        ["distance", "lock", "flash", "place", "preheat"])
     }
+
+    func testAnOpenerWithASimCardIsRung() async throws {
+        XCTAssertEqual(CallApi.clean(" +47 900 00-000 "), "+4790000000")
+        XCTAssertEqual(CallApi.url("900 00 000")?.absoluteString, "tel:90000000")
+        let doors = try await CallApi("+47 900 00 000").doors()
+        XCTAssertEqual(doors.count, 1)
+        do { _ = try await CallApi("12").doors(); XCTFail("too short a number was taken") } catch {}
+    }
 }

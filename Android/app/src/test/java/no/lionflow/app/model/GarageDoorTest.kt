@@ -105,4 +105,15 @@ class GarageDoorTest {
         assertNull(LinksApi.refusal("Congratulations! You've fired the event"))
         assertNull(LinksApi.refusal("[]"))
     }
+
+    @Test fun anOpenerWithASimCardIsRung() = kotlinx.coroutines.runBlocking {
+        val rung = mutableListOf<String>()
+        val door = no.lionflow.app.door.CallApi(" +47 900 00-000 ") { rung += it }
+        assertEquals(1, door.doors().size)
+        assertTrue(rung.isEmpty())
+        assertTrue(door.set("1", true))
+        assertEquals(listOf("+4790000000"), rung)
+        assertTrue(runCatching { no.lionflow.app.door.CallApi("12") { rung += it }.set("1", true) }.isFailure)
+        assertEquals(1, rung.size)
+    }
 }

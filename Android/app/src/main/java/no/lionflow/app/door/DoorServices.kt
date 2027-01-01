@@ -327,3 +327,26 @@ class LinksApi(private val openUrl: String, private val closeUrl: String) : Door
     }
 }
 
+// ---------------------------------------------------------------- a phone call
+
+/**
+ * An opener with a SIM card (GSM): it moves the door when a number it knows calls, and doesn't pick up, so the call costs
+ * nothing. There is no state to read, and the same call opens and closes. [dial] makes the call (see [DoorCall]).
+ */
+class CallApi(number: String, private val dial: (String) -> Unit) : DoorService {
+    private val number = clean(number)
+
+    companion object {
+        /** The number without spaces and signs: digits, with a "+" in front if there was one. */
+        fun clean(typed: String): String = typed.trim().let { t -> (if (t.startsWith("+")) "+" else "") + t.filter { it.isDigit() } }
+    }
+
+    override suspend fun doors(): List<Door> {
+        if (number.count { it.isDigit() } < 5) throw DoorException("The phone number doesn't look right")
+        return listOf(Door("1", "", DoorState.UNKNOWN))
+    }
+
+    override suspend fun state(door: String) = DoorState.UNKNOWN
+
+    override suspend fun set(door: String, open: Boolean): Boolean { doors(); dial(number); return true }
+}
