@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -249,15 +248,15 @@ private fun Kept(p: Planner, s: AppSettings, withTrips: Boolean, onTrip: (SavedR
     val c = LocalLf.current
     if (p.saved.isNotEmpty()) {
         Heading("Favourites")
-        Reel(p.saved, { it.name + "|" + it.detail + "|" + it.lat + "|" + it.lon }, Modifier.padding(horizontal = 14.dp)) { place, middle ->
-            ReelRow(IconStarOn, c.orangeInk, place.name, place.detail, middle, IconStarOn, "Remove from saved places", c.orangeInk, { p.toggleSaved(place) }) { onPick(place) }
+        Reel(p.saved, { it.name + "|" + it.detail + "|" + it.lat + "|" + it.lon }, onPick, "Remove from saved places", { p.toggleSaved(it) }, Modifier.padding(horizontal = 14.dp)) { place, middle ->
+            ReelRow(IconStarOn, c.orangeInk, place.name, place.detail, middle, IconStarOn, c.orangeInk)
         }
     }
     val trips = p.savedTrips.filter { it.setup != null }
     if (withTrips && trips.isNotEmpty()) {
         Heading("Saved trips")
-        Reel(trips, { it.id }, Modifier.padding(horizontal = 14.dp)) { t, middle ->
-            ReelRow(LfIcons.Route, c.accentInk, t.name, tripLine(t, s), middle, LfIcons.Close, "Delete", c.muted, { p.deleteTrip(t.id) }) { onTrip(t) }
+        Reel(trips, { it.id }, onTrip, "Delete", { p.deleteTrip(it.id) }, Modifier.padding(horizontal = 14.dp)) { t, middle ->
+            ReelRow(LfIcons.Route, c.accentInk, t.name, tripLine(t, s), middle, LfIcons.Close, c.muted)
         }
     }
     val latest = p.latest
@@ -286,17 +285,17 @@ private fun PlaceRow(icon: ImageVector, tint: Color, name: String, detail: Strin
     }
 }
 
-/** A favourite or a saved trip on its drum. What takes it away shows only on the one in the middle, so it isn't touched while rolling. */
+/** A favourite or a saved trip on its drum. The drum itself takes the taps. What takes it away shows only on the one in the middle. */
 @Composable
-internal fun ReelRow(icon: ImageVector, tint: Color, name: String, detail: String, middle: Boolean, end: ImageVector, endLabel: String, endTint: Color, onEnd: () -> Unit, onClick: () -> Unit) {
+internal fun ReelRow(icon: ImageVector, tint: Color, name: String, detail: String, middle: Boolean, end: ImageVector, endTint: Color) {
     val c = LocalLf.current
-    Row(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = if (middle) 0.16f else 0.08f)), contentAlignment = Alignment.Center) { LfIcon(icon, tint, 16.dp) }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Plain(name, Type.body.copy(fontWeight = if (middle) FontWeight.SemiBold else FontWeight.Medium), if (middle) c.text else c.text2)
             if (detail.isNotBlank()) Plain(detail, Type.tiny, c.muted)
         }
-        if (middle) IconSpot(end, endLabel, endTint, 16.dp, 40.dp, onEnd)
+        if (middle) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { LfIcon(end, endTint, 16.dp) }
     }
 }
 

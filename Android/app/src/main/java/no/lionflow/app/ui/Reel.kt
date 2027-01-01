@@ -3,6 +3,7 @@ package no.lionflow.app.ui
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,10 +33,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.pow
@@ -42,6 +54,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import no.lionflow.app.ui.l10n.L10n
 import no.lionflow.app.ui.theme.LocalLf
 
 /** The drum's radius, in rows. */
@@ -50,16 +63,24 @@ private const val ROUND = 1.42f
 /**
  * A drum to roll up and down: the row in the middle lies in the light, the others bend away into the shadow. It always
  * stops with a row in the middle. [row] draws one, and is told whether it is the one in the middle.
+ *
+ * A tap opens the row that is seen there, with [onOpen]; on the symbol at the end of the one in the middle it is [onEnd],
+ * which [endLabel] says what does. The drum works out the row itself: the bent rows take touches far outside what is seen
+ * of them, so the row in the middle would answer as one further down.
  */
 @Composable
-fun <T> Reel(items: List<T>, key: (T) -> Any, modifier: Modifier = Modifier, row: @Composable (item: T, middle: Boolean) -> Unit) {
+fun <T> Reel(
+    items: List<T>, key: (T) -> Any, onOpen: (T) -> Unit, endLabel: String, onEnd: (T) -> Unit,
+    modifier: Modifier = Modifier, row: @Composable (item: T, middle: Boolean) -> Unit,
+) {
     if (items.isEmpty()) return
     val c = LocalLf.current
     val view = LocalView.current
     val density = LocalDensity.current
     // Room for the two lines when the phone's text is set larger.
     val rowH = 54.dp * density.fontScale.coerceIn(1f, 1.7f)
-    val rowPx = with(density) { rowH.toPx() }
+    // As tall as the rows are laid out: in whole pixels.
+    val rowPx = with(density) { rowH.roundToPx().toFloat() }
     // With three or more, the drum starts on the second, so there is something above it too.
     val state = rememberLazyListState(if (items.size >= 3) 1 else 0)
     val middle by remember(rowPx) { derivedStateOf { state.firstVisibleItemIndex + (state.firstVisibleItemScrollOffset / rowPx).roundToInt() } }
@@ -73,8 +94,17 @@ fun <T> Reel(items: List<T>, key: (T) -> Any, modifier: Modifier = Modifier, row
     val high = if (single) rowH + 14.dp else rowH * (2 * ROUND)
     val dark = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.15f)
     val rim = if (c.isDark) Color.White.copy(alpha = 0.16f) else Color.White
+    val endWidth = with(density) { 54.dp.toPx() }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val tapped by rememberUpdatedState { p: Offset, width: Float, height: Float ->
+        val at = state.firstVisibleItemIndex + state.firstVisibleItemScrollOffset / rowPx
+        val i = if (single) 0 else reelRowAt(p.y - height / 2f, rowPx, at)
+        items.getOrNull(i)?.let { if (i == middle && (if (rtl) p.x else width - p.x) < endWidth) onEnd(it) else onOpen(it) }
+        Unit
+    }
     Box(
-        modifier.fillMaxWidth().height(high).shadow(if (c.isDark) 14.dp else 8.dp, drum).clip(drum)
+        // A finger that stops the drum is not a tap: the list keeps that touch to itself.
+        modifier.fillMaxWidth().height(high).pointerInput(Unit) { detectTapGestures { tapped(it, size.width.toFloat(), size.height.toFloat()) } }.shadow(if (c.isDark) 14.dp else 8.dp, drum).clip(drum)
             .background(if (single) Brush.verticalGradient(listOf(c.card, c.card)) else Brush.verticalGradient(0f to c.slot, 0.5f to c.card, 1f to c.slot))
             // The drum turns away from the light at the top and the bottom.
             .drawWithContent {
@@ -103,8 +133,14 @@ fun <T> Reel(items: List<T>, key: (T) -> Any, modifier: Modifier = Modifier, row
             userScrollEnabled = !single,
         ) {
             items(items.size, key = { key(items[it]) }) { i ->
+                val item = items[i]
                 Box(
-                    Modifier.fillMaxWidth().height(rowH).padding(horizontal = 7.dp).graphicsLayer {
+                    // For the screen reader; a finger is handled by the drum.
+                    Modifier.fillMaxWidth().height(rowH).semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        onClick { onOpen(item); true }
+                        customActions = listOf(CustomAccessibilityAction(L10n.tr(endLabel)) { onEnd(item); true })
+                    }.padding(horizontal = 7.dp).graphicsLayer {
                         val off = (i - state.firstVisibleItemIndex) * rowPx - state.firstVisibleItemScrollOffset
                         val turn = (off / rowPx / ROUND).coerceIn(-1.55f, 1.55f)
                         translationY = rowPx * ROUND * sin(turn) - off
@@ -117,8 +153,11 @@ fun <T> Reel(items: List<T>, key: (T) -> Any, modifier: Modifier = Modifier, row
                         alpha = if (abs(turn) > 1.45f) 0f else cos(turn).coerceAtLeast(0f).pow(0.8f)
                     },
                     contentAlignment = Alignment.CenterStart,
-                ) { row(items[i], i == middle) }
+                ) { row(item, i == middle) }
             }
         }
     }
 }
+
+/** The row that is seen [y] below the middle of the drum (above it when negative), when [at] is in the middle. */
+internal fun reelRowAt(y: Float, rowPx: Float, at: Float): Int = (at + asin((y / (rowPx * ROUND)).coerceIn(-1f, 1f)) * ROUND).roundToInt()

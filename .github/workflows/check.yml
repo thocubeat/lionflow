@@ -30,7 +30,7 @@ jobs:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-android-34
       - name: Test the car logic
-        run: gradle :app:testDebugUnitTest --tests 'no.lionflow.app.model.*' --no-daemon || { sleep 45; gradle :app:testDebugUnitTest --tests 'no.lionflow.app.model.*' --stacktrace --no-daemon; }
+        run: gradle :app:testDebugUnitTest --tests 'no.lionflow.app.model.*' --tests 'no.lionflow.app.ui.*' --no-daemon || { sleep 45; gradle :app:testDebugUnitTest --tests 'no.lionflow.app.model.*' --tests 'no.lionflow.app.ui.*' --stacktrace --no-daemon; }
       # R8 (shrinking) check: the minified build, signed with the debug key, as a test APK to download from the run.
       - name: Build R8 test APK
         run: gradle :app:assembleR8test --stacktrace --no-daemon
