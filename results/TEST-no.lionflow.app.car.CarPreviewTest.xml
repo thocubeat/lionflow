@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="no.lionflow.app.car.CarPreviewTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2027-01-01T07:16:42" hostname="ip-10-0-139-16" time="3.636">
+  <properties/>
+  <testcase name="navigateRequests" classname="no.lionflow.app.car.CarPreviewTest" time="0.018"/>
+  <testcase name="pictures" classname="no.lionflow.app.car.CarPreviewTest" time="2.762"/>
+  <testcase name="store" classname="no.lionflow.app.car.CarPreviewTest" time="0.45"/>
+  <testcase name="driversDisplay" classname="no.lionflow.app.car.CarPreviewTest" time="0.406"/>
+  <system-out><![CDATA[car pictures in /home/runner/work/lionflow/lionflow/Android/app/build/car-previews: 63
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
