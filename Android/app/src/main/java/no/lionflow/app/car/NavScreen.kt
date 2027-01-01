@@ -140,7 +140,7 @@ internal class NavScreen(ctx: CarContext, ui: CarUi, private val live: Boolean =
     override fun buttons(): List<Btn> {
         val s = Navigator.state.value
         if (s == null && live) return listOf(
-            Btn(R.drawable.ic_car_search) { screenManager.push(TripSearchScreen(carContext, ui)) },
+            Btn(R.drawable.ic_car_search) { screenManager.push(TripSearchScreen.open(carContext, ui)) },
             Btn(R.drawable.ic_car_tune) { screenManager.push(NavLookScreen(carContext)) },
         )
         val end = Btn(R.drawable.ic_car_close) { Navigator.stop(); if (!live) goBack() }

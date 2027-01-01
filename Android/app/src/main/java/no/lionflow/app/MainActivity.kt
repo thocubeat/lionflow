@@ -23,6 +23,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import no.lionflow.app.ui.AppViewModel
 import no.lionflow.app.ui.LionFlowRoot
 
@@ -35,6 +37,8 @@ interface Platform {
     fun share(file: java.io.File, mime: String)
     fun openUrl(url: String)
     fun openInstallPermission()
+    /** Google Play's update page over the app; the store page when it can't be shown. */
+    fun updateFromPlay()
     fun setAlarm(hour: Int, minute: Int, message: String)
 }
 
@@ -78,6 +82,12 @@ class MainActivity : FragmentActivity(), Platform {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Left Google Play's update page while it was working: it comes up again.
+        if (no.lionflow.app.plan.SavedRoutes.fromPlay(this)) lifecycleScope.launch { no.lionflow.app.update.PlayUpdate.resume(this@MainActivity) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -93,6 +103,10 @@ class MainActivity : FragmentActivity(), Platform {
                 vm.settings.update { it.copy(routeDeclined = true, mapLocationAsked = true) }
             }
             if (vm.isDemo) runCatching { no.lionflow.app.ui.Tab.valueOf(intent.getStringExtra("demo_tab") ?: "Home") }.getOrNull()?.let { vm.setTab(it) }
+            if (vm.isDemo && no.lionflow.app.BuildConfig.DEBUG) when (intent.getStringExtra("demo_note")) {
+                "update" -> vm.samplePlayUpdate()
+                "play" -> vm.samplePlayNote()
+            }
             intent.removeExtra("demo_tab")
             return
         }
@@ -175,6 +189,14 @@ class MainActivity : FragmentActivity(), Platform {
         try {
             startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
         } catch (_: Exception) { }
+    }
+
+    override fun updateFromPlay() {
+        lifecycleScope.launch {
+            if (no.lionflow.app.update.PlayUpdate.start(this@MainActivity)) return@launch
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=no.lionflow.app")).setPackage("com.android.vending")) }
+            catch (_: Exception) { openUrl(no.lionflow.app.ui.PLAY_PAGE) }
+        }
     }
 
     override fun openUrl(url: String) {

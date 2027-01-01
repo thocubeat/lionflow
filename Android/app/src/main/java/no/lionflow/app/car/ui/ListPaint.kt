@@ -19,7 +19,8 @@ class ListModel(
     /** Shown when there are no rows: "still loading" or "nothing here". */
     val empty: String,
 ) {
-    class Summary(val icon: Int, val title: String, val sub: String)
+    /** With a [key] it can be tapped; [on] marks it as being at work (listening). */
+    class Summary(val icon: Int, val title: String, val sub: String, val key: String? = null, val on: Boolean = false)
 
     /**
      * One row. With a [key] it can be tapped. [end] and [endSub] stand at the right (a distance, a battery level).
@@ -51,7 +52,8 @@ object ListPaint {
 
         m.summary?.let { s ->
             val r = RectF(body.left, top, body.right, top + 13f * u)
-            k.card(c, r, 3f * u, Kit.mix(pal.card, pal.accent, if (pal.dark) 0.10f else 0.22f), null)
+            k.card(c, r, 3f * u, Kit.mix(pal.card, pal.accent, if (pal.dark) 0.10f else 0.22f), if (s.on) pal.accentInk else null, s.key != null && pressed == s.key)
+            s.key?.let { hits += Hit(r, it) }
             val br = 4.4f * u
             k.badge(c, r.left + 3f * u + br, r.centerY(), br, s.icon, pal.accent, pal.onAccent)
             val tx = r.left + 3f * u + br * 2 + 2.8f * u

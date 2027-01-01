@@ -402,7 +402,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                     }
                     Text(
                         if (vm.fromPlay) "Installed from Google Play, so LionFlow shows up in Android Auto's app launcher."
-                        else "Android Auto only shows LionFlow when it's installed from Google Play (internal test link).",
+                        else "Android Auto only shows LionFlow when it's installed from Google Play.",
                         style = Type.tiny, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                     )
                 }
@@ -422,7 +422,8 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                     )
                     if (vm.fromPlay) {
                         GroupCard {
-                            LinkRow("Updates come from Google Play", "You have ${BuildConfig.VERSION_NAME}. Installed from Play, so Android Auto trusts it", LfIcons.Download) { }
+                            if (ui.playUpdate != null) LinkRow("Update available", "You have ${BuildConfig.VERSION_NAME}", LfIcons.Download, last = true) { platform.updateFromPlay() }
+                            else LinkRow("Updates come from Google Play", "You have ${BuildConfig.VERSION_NAME}. Installed from Play, so Android Auto trusts it", LfIcons.Download) { }
                         }
                     } else {
                         GroupCard {
@@ -431,7 +432,8 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                                 ui.updateStatus ?: "You have ${BuildConfig.VERSION_NAME}",
                                 LfIcons.Download,
                             ) { if (ui.update != null) { if (ui.needsInstallPermission) platform.openInstallPermission() else vm.installUpdate() } else vm.checkForUpdate(force = true) }
-                            ToggleRow("Check for updates when the app opens", "Shows a popup when a new version is ready. Only versions signed with LionFlow's key are installed", s.autoUpdate, showDivider = false) { v -> set { it.copy(autoUpdate = v) } }
+                            ToggleRow("Check for updates when the app opens", "Shows a popup when a new version is ready. Only versions signed with LionFlow's key are installed", s.autoUpdate) { v -> set { it.copy(autoUpdate = v) } }
+                            LinkRow("LionFlow is now on Google Play", "The public version, with updates that come by themselves and Android Auto", LfIcons.Car, last = true) { platform.openUrl(no.lionflow.app.ui.PLAY_PAGE) }
                         }
                     }
 

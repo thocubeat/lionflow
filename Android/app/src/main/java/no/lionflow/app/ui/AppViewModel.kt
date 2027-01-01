@@ -93,6 +93,9 @@ data class UiState(
     val updateStatus: String? = null,
     val needsInstallPermission: Boolean = false,
     val updateDismissed: Boolean = false,
+    /** A copy from Google Play: the newer version's code there, and whether its strip was put away. */
+    val playUpdate: Int? = null,
+    val playUpdateDismissed: Boolean = false,
     val vehicles: List<no.lionflow.app.api.Vehicle> = emptyList(),
     /** Warnings the car itself reports (tyre pressure, a lamp …). */
     val alerts: List<no.lionflow.app.model.CarAlert> = emptyList(),
@@ -1367,7 +1370,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun checkForUpdate(force: Boolean) {
         if (no.lionflow.app.BuildConfig.DEBUG) return // test/screenshot builds
-        if (fromPlay) return // Google Play keeps this copy up to date
+        if (fromPlay) { checkPlay(); return } // Google Play installs the updates of this copy
         countActiveDevice()
         if (!force && !settings.value.autoUpdate) return
         val now = System.currentTimeMillis()
@@ -1378,7 +1381,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val r = no.lionflow.app.update.Updater.latest()
                 if (r != null && no.lionflow.app.update.Updater.isNewer(r)) {
                     val same = _ui.value.update?.tag == r.tag
-                    _ui.update { it.copy(update = r, updateDismissed = if (same) it.updateDismissed && !force else false) }
+                    val away = !force && ((same && _ui.value.updateDismissed) || putAwayToday(r.versionCode))
+                    _ui.update { it.copy(update = r, updateDismissed = away) }
                 } else {
                     _ui.update { it.copy(update = null) }
                     if (force) toast("LionFlow is up to date (${no.lionflow.app.BuildConfig.VERSION_NAME})")
@@ -1399,7 +1403,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return st.copy(batteryPct = t.fuelEndPct, fuelPct = t.fuelEndPct)
     }
 
-    fun dismissUpdate() = _ui.update { it.copy(updateDismissed = true, needsInstallPermission = false, updateStatus = null) }
+    fun dismissUpdate() {
+        _ui.value.update?.let { putAway(it.versionCode) }
+        _ui.update { it.copy(updateDismissed = true, needsInstallPermission = false, updateStatus = null) }
+    }
+
+    /** "Cancel" on the strip: that version isn't mentioned again until the next day. */
+    private fun putAway(code: Int) = settings.setRaw("updateAway", "$code:${java.time.LocalDate.now()}")
+    private fun putAwayToday(code: Int) = settings.raw("updateAway") == "$code:${java.time.LocalDate.now()}"
+
+    /** A copy from Google Play: asks the Play Store on the phone for a newer version each time the app opens. */
+    private fun checkPlay() {
+        viewModelScope.launch {
+            val code = no.lionflow.app.update.PlayUpdate.available(getApplication())
+            _ui.update { it.copy(playUpdate = code, playUpdateDismissed = code != null && putAwayToday(code)) }
+        }
+    }
+
+    fun dismissPlayUpdate() {
+        _ui.value.playUpdate?.let { putAway(it) }
+        _ui.update { it.copy(playUpdateDismissed = true) }
+    }
+
+    /** For the pictures only (see MainActivity): the strip and the note, without asking anyone. */
+    fun samplePlayUpdate() { _ui.update { it.copy(playUpdate = Int.MAX_VALUE, playUpdateDismissed = false) } }
+    fun samplePlayNote() { playNote = true }
 
     fun installUpdate() {
         val r = _ui.value.update ?: return
@@ -1593,6 +1621,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var routeDisclosure by androidx.compose.runtime.mutableStateOf<(() -> Unit)?>(null)
 
     fun dismissWhatsNew() { whatsNewSince = null }
+
+    /** A copy from GitHub: once, that LionFlow is on Google Play now. */
+    var playNote by androidx.compose.runtime.mutableStateOf(!no.lionflow.app.BuildConfig.DEBUG && !fromPlay && settings.raw("playNoteSeen").isEmpty())
+        private set
+
+    fun dismissPlayNote() { playNote = false; settings.setRaw("playNoteSeen", "1") }
 
     /** Hourly outside temperatures for the Reports tab (epoch hour → °C), and how the lookup stands: "" | loading | nopos | failed. */
     var reportTemps by androidx.compose.runtime.mutableStateOf<Map<Long, Double>>(emptyMap())

@@ -70,6 +70,8 @@ object Updater {
 
     fun cleanNotes(body: String): String = body.lines().map { it.trim() }
         .filter { !it.startsWith("Co-Authored-By", true) && !it.startsWith("Claude-Session", true) && !it.startsWith("Signed-off-by", true) }
+        // For those who read the release on GitHub; the app says it in its own way (PlayNote).
+        .filter { !it.startsWith("LionFlow is now on Google Play") }
         // Empty lines stay (one at a time): they separate the points.
         .joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
 

@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  actions: read   # the build before this one, for "What's new" on Google Play
 
 jobs:
   build:
@@ -29,6 +30,8 @@ jobs:
       HAS_PLAY_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 100   # "What's new" lists the changes since the build before
 
       - uses: actions/setup-java@v4
         with:
@@ -126,6 +129,16 @@ jobs:
         run: |
           [ -n "$MSG" ] || MSG="$(git log -1 --format=%B)"
           printf '%s\n' "$MSG" | grep -viE '^(co-authored-by|claude-session|signed-off-by):|^\[skip play\]$' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > notes.md
+          printf '\nLionFlow is now on Google Play too. Get the public version there: https://play.google.com/store/apps/details?id=no.lionflow.app\n' >> notes.md
+
+      # A few short lines for "What's new" on every Google Play track, phone and watch.
+      - name: What's new on Google Play
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?status=success&per_page=1&branch=$GITHUB_REF_NAME" --jq '.workflow_runs[0].head_sha // ""' || true)
+          python3 "$GITHUB_WORKSPACE/.github/scripts/play-notes.py" "$RUNNER_TEMP/play" "$last"
 
       # Tiny file the GitHub installs fetch once a day; GitHub's download counter for it is the "active devices" badge.
       - name: Ping file
@@ -161,6 +174,7 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }}"
           track: internal
           status: completed
+          whatsNewDirectory: ${{ runner.temp }}/play/whatsnew
 
       # After Google rejects an update, Play refuses changes sent for review by the API. Then the same bundle is
       # uploaded again and waits in Publishing overview until "Send changes for review" is pressed in Play Console.
@@ -175,6 +189,7 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }}"
           track: internal
           status: completed
+          whatsNewDirectory: ${{ runner.temp }}/play/whatsnew
           changesNotSentForReview: true
 
       # The watch app to its own internal test ("Wear OS only"). Google's documentation calls the track wear:qa, while
@@ -191,6 +206,7 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }} watch"
           track: "wear:internal"
           status: completed
+          whatsNewDirectory: ${{ runner.temp }}/play/whatsnew
 
       - name: Upload the watch app to Google Play (internal testing, the track's other name)
         if: ${{ steps.play_watch.outcome == 'failure' }}
@@ -203,6 +219,7 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }} watch"
           track: "wear:qa"
           status: completed
+          whatsNewDirectory: ${{ runner.temp }}/play/whatsnew
 
       # The same bundle to the closed test (Alpha). It replaces the release there; testers who opted in stay in,
       # so the days counted towards production access go on. It waits for Google's review.
@@ -218,6 +235,7 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }}"
           track: alpha
           status: completed
+          whatsNewDirectory: ${{ runner.temp }}/play/closed
 
       # After Google rejects an update, Play refuses changes sent for review by the API. Then the same bundle is
       # uploaded again and waits in Publishing overview until "Send changes for review" is pressed in Play Console.
@@ -232,19 +250,11 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }}"
           track: alpha
           status: completed
+          whatsNewDirectory: ${{ runner.temp }}/play/closed
           changesNotSentForReview: true
 
-      # The weekly release (pushed to main) also goes to everyone on Google Play, with the release notes from the
-      # head commit (Play allows 500 characters). Only when the repository variable PLAY_PRODUCTION is "true"
-      # (Settings → Secrets and variables → Actions → Variables): off until Google has answered.
-      - name: Release notes for Google Play
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        env:
-          NOTES: ${{ github.event.head_commit.message }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/whatsnew"
-          printf '%s' "$NOTES" | grep -v -i '^co-authored-by' | head -c 500 > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
-
+      # The weekly release (pushed to main) also goes to everyone on Google Play. Only when the repository variable
+      # PLAY_PRODUCTION is "true" (Settings → Secrets and variables → Actions → Variables).
       - name: Upload to Google Play (production)
         id: play_production
         if: ${{ env.HAS_PLAY_KEY == 'true' && vars.PLAY_PRODUCTION == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip play]') }}
@@ -257,7 +267,7 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }}"
           track: production
           status: completed
-          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+          whatsNewDirectory: ${{ runner.temp }}/play/whatsnew
 
       # After Google rejects an update, Play refuses changes sent for review by the API. Then the same bundle is
       # uploaded again and waits in Publishing overview until "Send changes for review" is pressed in Play Console.
@@ -272,7 +282,7 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }}"
           track: production
           status: completed
-          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+          whatsNewDirectory: ${{ runner.temp }}/play/whatsnew
           changesNotSentForReview: true
 
       # The watch app to everyone with the weekly release, once Wear OS is opted in to in Play Console.
@@ -288,7 +298,7 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }} watch"
           track: "wear:production"
           status: completed
-          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+          whatsNewDirectory: ${{ runner.temp }}/play/whatsnew
 
       - name: Upload the watch app to Google Play (production, to send for review by hand)
         if: ${{ steps.play_watch_production.outcome == 'failure' }}
@@ -301,7 +311,7 @@ jobs:
           releaseName: "${{ env.APP_VERSION_NAME }} watch"
           track: "wear:production"
           status: completed
-          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+          whatsNewDirectory: ${{ runner.temp }}/play/whatsnew
           changesNotSentForReview: true
 
       - name: Remove signing key

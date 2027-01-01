@@ -30,7 +30,7 @@ ALLOWED = {
     # LionFlow's own pages and updates
     "github.com": "updates and LionFlow's page", "api.github.com": "updates", "raw.githubusercontent.com": "the charger list",
     # Only opened when tapped, in the browser or another app
-    "www.google.com": "Google Maps", "maps.apple.com": "Apple Maps", "waze.com": "Waze", "ko-fi.com": "donations",
+    "www.google.com": "Google Maps", "maps.apple.com": "Apple Maps", "waze.com": "Waze", "ko-fi.com": "donations", "play.google.com": "LionFlow's page on Google Play",
     "www.openstreetmap.org": "the map's licence", "www.met.no": "credit", "transitous.org": "credit", "info.nobil.no": "credit",
     "m.youtube.com": "YouTube while parked", "tv.nrk.no": "NRK while parked",
     # Not servers: names of file formats, and examples shown in Settings

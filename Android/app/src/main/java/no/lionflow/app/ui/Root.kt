@@ -145,7 +145,17 @@ fun LionFlowRoot(vm: AppViewModel, activity: Platform) {
                     )
                 }
                 val upd = ui.update
-                if (upd != null && !offer && !ui.updateDismissed) {
+                // A small strip first; the page with what is new comes up when it is read, or once the update is on its way.
+                var readUpdate by remember(upd?.tag) { mutableStateOf(false) }
+                if (ui.phase != Phase.Loading && !offer) {
+                    if (upd != null && !ui.updateDismissed && !readUpdate && ui.updateStatus == null)
+                        UpdateTicker(upd.name, onRead = { readUpdate = true }, onUpdate = { vm.installUpdate() }, onCancel = { vm.dismissUpdate() })
+                    else if (ui.playUpdate != null && !ui.playUpdateDismissed)
+                        UpdateTicker(null, onRead = null, onUpdate = { platform.updateFromPlay() }, onCancel = { vm.dismissPlayUpdate() })
+                }
+                if (vm.playNote && ui.phase == Phase.Ready && !offer && vm.whatsNewSince == null && !askMapLocation && vm.routeDisclosure == null && (upd == null || ui.updateDismissed))
+                    PlayNote(onOpen = { vm.dismissPlayNote(); platform.openUrl(PLAY_PAGE) }, onClose = { vm.dismissPlayNote() })
+                if (upd != null && !offer && !ui.updateDismissed && (readUpdate || ui.updateStatus != null)) {
                     val busy = ui.updateStatus?.let { it.startsWith("Downloading") || it.startsWith("Installing") } == true
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { if (!busy) vm.dismissUpdate() },
@@ -171,10 +181,10 @@ fun LionFlowRoot(vm: AppViewModel, activity: Platform) {
                         confirmButton = {
                             androidx.compose.material3.TextButton(enabled = !busy, onClick = {
                                 if (ui.needsInstallPermission) platform.openInstallPermission() else vm.installUpdate()
-                            }) { Text(if (ui.needsInstallPermission) "Allow" else "Install now", color = if (busy) c.muted else c.accentInk) }
+                            }) { Text(if (ui.needsInstallPermission) "Allow" else "Update now", color = if (busy) c.muted else c.accentInk) }
                         },
                         dismissButton = {
-                            androidx.compose.material3.TextButton(enabled = !busy, onClick = { vm.dismissUpdate() }) { Text("Later", color = c.muted) }
+                            androidx.compose.material3.TextButton(enabled = !busy, onClick = { vm.dismissUpdate() }) { Text("Cancel", color = c.muted) }
                         },
                     )
                 }

@@ -180,7 +180,7 @@ internal class HomeScreen(ctx: CarContext, ui: CarUi) : DrawnScreen(ctx, ui) {
         when (key) {
             "nav" -> Drive.show(carContext, ui)
             "live" -> Drive.look(carContext, ui)
-            "plan" -> screenManager.push(TripSearchScreen(carContext, ui))
+            "plan" -> screenManager.push(TripSearchScreen.open(carContext, ui))
             "chargers" -> screenManager.push(ChargerListScreen(carContext, ui))
             "saved" -> screenManager.push(SavedListScreen(carContext, ui))
             "trips" -> screenManager.push(TripListScreen(carContext, ui))

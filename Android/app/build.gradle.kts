@@ -37,6 +37,8 @@ android {
         }
     }
 
+    // Google Play's update library is only in the Play bundle; the GitHub build updates itself.
+    sourceSets.getByName("main").java.srcDir(if (project.hasProperty("play")) "src/play/java" else "src/github/java")
     // `-Pplay=true` (the Google Play bundle): drop the self-updater's permissions.
     if (project.hasProperty("play")) {
         sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
@@ -119,6 +121,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
+    if (project.hasProperty("play")) implementation("com.google.android.play:app-update:2.1.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.fragment:fragment-ktx:1.8.5")

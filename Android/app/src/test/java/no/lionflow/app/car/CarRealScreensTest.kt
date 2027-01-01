@@ -221,6 +221,21 @@ class CarRealScreensTest {
         screens.pop(); idle()
         assertEquals(home, top())
 
+        // LionFlow's own page for a destination: the microphone with its language, and the kept places.
+        app.settings.update { it.copy(voiceLanguage = "nb") }
+        app.settings.setRaw("planSaved", """[{"n":"Oslo S","d":"Jernbanetorget, Oslo","la":59.911,"lo":10.753,"c":"NO"},{"n":"Bergen","d":"Vestland","la":60.39,"lo":5.32,"c":"NO"}]""")
+        screens.push(WhereToScreen(ctx, ui)); idle()
+        top().onGetTemplate(); save("where-to", top() as DrawnScreen)
+        assertTrue("the microphone can be tapped", (top() as DrawnScreen).tappable.any { it.key == "mic" })
+        assertEquals("nb-NO", Where.speechLanguage(ctx))
+        tap("p1")
+        assertTrue("a kept place is planned to", top() is TripScreen)
+        screens.pop(); idle()
+        tap("back")
+        app.settings.setRaw("planSaved", "[]")
+        app.settings.update { it.copy(voiceLanguage = "") }
+        assertEquals(home, top())
+
         // A trip to a place when the car hasn't shared where it is: the screen says so and offers to try again.
         CarHub.show(status("parked", null, null), trips()); idle()
         screens.push(TripScreen.plan(ctx, ui, Place("Oslo S", "Oslo", 59.911, 10.753))); idle()
