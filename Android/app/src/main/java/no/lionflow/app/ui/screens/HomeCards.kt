@@ -179,7 +179,9 @@ internal fun FuelMonthCard(vm: AppViewModel, ui: UiState, s: AppSettings) {
     val km = month.sumOf { it.distanceKm }
     val liters = FuelStats.liters(month)
     val fuelKm = month.filter { it.liters != null }.sumOf { it.distanceKm }
-    val cost = FuelStats.cost(liters, s.fuelPrice)
+    val fills by no.lionflow.app.model.FuelLog.fills.collectAsState()
+    val priced = no.lionflow.app.model.FuelPrices.trips(month, fills)
+    val cost = priced?.total
     val cfg by no.lionflow.app.model.ChargeLog.places.collectAsState()
     LfCard(onClick = { vm.setTab(Tab.Trips); vm.loadTrips() }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -189,8 +191,8 @@ internal fun FuelMonthCard(vm: AppViewModel, ui: UiState, s: AppSettings) {
         Row(verticalAlignment = Alignment.Bottom) {
             androidx.compose.material3.Text(if (liters > 0) String.format(Locale.US, "%.1f l", liters) else "—", style = Type.display.copy(fontSize = 30.sp, fontWeight = FontWeight.SemiBold), color = c.text)
             Spacer(Modifier.weight(1f))
-            if (cost != null) androidx.compose.material3.Text("≈ " + fuelMoney(cost, cfg.currency), style = Type.stat.copy(fontSize = 20.sp), color = c.accentInk)
-            else if (liters > 0) Text("Set the fuel price", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk)
+            if (cost != null) androidx.compose.material3.Text("≈ " + fuelMoney(cost, cfg.currency) + if (priced.borrowed) " ⚠" else "", style = Type.stat.copy(fontSize = 20.sp), color = if (priced.borrowed) c.orangeInk else c.accentInk)
+            else if (liters > 0) Text("Add the price at your next fill-up", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk)
         }
         Row {
             androidx.compose.material3.Text(fmtDistance(km, s), style = Type.tiny, color = c.text2)

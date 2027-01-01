@@ -35,6 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.lionflow.app.data.AppSettings
 import no.lionflow.app.model.ChargeLog
+import no.lionflow.app.model.FuelFill
+import no.lionflow.app.model.FuelLog
+import no.lionflow.app.model.FuelPrices
 import no.lionflow.app.model.FuelStats
 import no.lionflow.app.model.Trip
 import no.lionflow.app.ui.AppViewModel
@@ -64,23 +67,25 @@ private fun hours(sec: Double): String {
     return if (m >= 60) L10n.tr("${m / 60} h ${m % 60} min") else "$m min"
 }
 
-/** On the Trips screen: fuel used and what it cost in the period, the price per litre, and the way in to the statistics. */
+/**
+ * On the Trips screen: fuel used and what it cost in the period (each trip at the price of the fill-up before it),
+ * the tank size, and the way in to the statistics.
+ */
 @Composable
 fun FuelCard(vm: AppViewModel, ui: UiState, s: AppSettings, trips: List<Trip>) {
     val c = LocalLf.current
     val cfg by ChargeLog.places.collectAsState()
-    var editPrice by remember { mutableStateOf(false) }
+    val fills by FuelLog.fills.collectAsState()
+    var editTank by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
     val liters = FuelStats.liters(trips)
-    val cost = FuelStats.cost(liters, s.fuelPrice)
+    val priced = FuelPrices.trips(trips, fills)
+    val cost = priced?.total
     LfCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Fuel cost", style = Type.label, color = c.text, modifier = Modifier.weight(1f))
-            androidx.compose.material3.Text(
-                if (s.fuelPrice > 0) String.format(Locale.US, "%.2f %s/l", s.fuelPrice, cfg.currency) else L10n.tr("Set the fuel price"),
-                style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { editPrice = true }.padding(horizontal = 6.dp, vertical = 4.dp),
-            )
+            Text("Tank size", style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.accentInk,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { editTank = true }.padding(horizontal = 6.dp, vertical = 4.dp))
         }
         Row(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -93,17 +98,22 @@ fun FuelCard(vm: AppViewModel, ui: UiState, s: AppSettings, trips: List<Trip>) {
             }
         }
         if (liters <= 0 && trips.isNotEmpty()) Text("The car hasn't sent fuel figures for these trips.", style = Type.tiny, color = c.muted)
+        else if (liters > 0 && priced == null) Text("Add the price at your next fill-up", style = Type.tiny, color = c.muted)
+        if (priced?.borrowed == true) Text("No price was recorded for some fill-ups: the nearest price is used.", style = Type.tiny, color = c.orangeInk)
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LfIcon(LfIcons.Info, c.blueInk, 16.dp)
+            Text("Each fill-up in the list below has its own price: tap one to set or change it.", style = Type.tiny, color = c.text2)
+        }
         SecondaryButton("Months, fill-ups and records", Modifier.fillMaxWidth()) { showStats = true }
     }
-    if (editPrice) FuelPriceDialog(vm, s, cfg.currency) { editPrice = false }
+    if (editTank) TankDialog(vm, s) { editTank = false }
     if (showStats) FuelStatsSheet(vm, ui, s) { showStats = false }
 }
 
-/** Price per litre, and the tank size (left empty, it is worked out from the fuel gauge). */
+/** The tank size (left empty, it is worked out from the fuel gauge). The price is asked at each fill-up. */
 @Composable
-private fun FuelPriceDialog(vm: AppViewModel, s: AppSettings, currency: String, onClose: () -> Unit) {
+private fun TankDialog(vm: AppViewModel, s: AppSettings, onClose: () -> Unit) {
     val c = LocalLf.current
-    var price by remember { mutableStateOf(if (s.fuelPrice > 0) String.format(Locale.US, "%.2f", s.fuelPrice) else "") }
     var tank by remember { mutableStateOf(if (s.tankLiters > 0) s.tankLiters.toInt().toString() else "") }
     var unit by remember { mutableStateOf(if (s.fuelUnitMl > 0) String.format(Locale.US, "%.3f", s.fuelUnitMl).trimEnd('0').trimEnd('.') else "") }
     val colors = OutlinedTextFieldDefaults.colors(
@@ -113,12 +123,9 @@ private fun FuelPriceDialog(vm: AppViewModel, s: AppSettings, currency: String, 
     val numbers = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
     AlertDialog(
         onDismissRequest = onClose, containerColor = c.card,
-        title = { Text("Fuel price", color = c.text) },
+        title = { Text("Tank size", color = c.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("What a litre costs you. It is used for the fuel cost of trips, months and fill-ups. The currency is chosen in Settings, under Units.", style = Type.small, color = c.muted)
-                OutlinedTextField(price, { price = it.replace(',', '.').filter { ch -> ch.isDigit() || ch == '.' }.take(7) }, singleLine = true,
-                    label = { Text("Price per litre ($currency/l)") }, colors = colors, keyboardOptions = numbers)
                 Text("Tank size in litres. Leave it empty and LionFlow works it out from the fuel gauge.", style = Type.small, color = c.muted)
                 OutlinedTextField(tank, { tank = it.filter { ch -> ch.isDigit() }.take(3) }, singleLine = true,
                     label = { Text("Tank size (l)") }, colors = colors, keyboardOptions = numbers)
@@ -131,10 +138,9 @@ private fun FuelPriceDialog(vm: AppViewModel, s: AppSettings, currency: String, 
         },
         confirmButton = {
             TextButton(onClick = {
-                val p = price.toDoubleOrNull()?.takeIf { it > 0 && it < 100_000 } ?: 0.0
                 val t = tank.toDoubleOrNull()?.takeIf { it in 10.0..200.0 } ?: 0.0
                 val u = unit.toDoubleOrNull()?.takeIf { it in 0.1..1000.0 } ?: 0.0
-                vm.settings.update { it.copy(fuelPrice = p, tankLiters = t, fuelUnitMl = u) }
+                vm.settings.update { it.copy(tankLiters = t, fuelUnitMl = u) }
                 // The trips are read again in the new unit.
                 if (u != s.fuelUnitMl) vm.loadTrips()
                 onClose()
@@ -157,12 +163,20 @@ private fun FuelStatsSheet(vm: AppViewModel, ui: UiState, s: AppSettings, onDism
     val months = remember(trips) { FuelStats.monthly(trips).take(13) }
     val tankGuess = remember(trips) { FuelStats.tankEstimate(trips) }
     val tank = if (s.tankLiters > 0) s.tankLiters else tankGuess
-    val fills = remember(trips, tank) { FuelStats.fillUps(trips, tank).take(30) }
+    val log by FuelLog.fills.collectAsState()
+    val fills = log.take(30)
+    var openFill by remember { mutableStateOf<FuelFill?>(null) }
+    openFill?.let { f -> FillEditDialog(f, cfg.currency) { openFill = null } }
     val rec = remember(trips) { FuelStats.records(trips) }
     val monthFmt = SimpleDateFormat("LLLL yyyy", L10n.locale)
     val dayFmt = SimpleDateFormat("EEE d MMM yyyy", L10n.locale)
     val timeFmt = SimpleDateFormat(TimeFmt.pattern("d MMM · HH:mm"), L10n.locale)
-    fun money(liters: Double?): String? = FuelStats.cost(liters, s.fuelPrice)?.let { "≈ " + fuelMoney(it, cfg.currency) }
+    fun money(cost: Double?): String? = cost?.let { "≈ " + fuelMoney(it, cfg.currency) }
+    /** A month's cost, trip by trip at the price of the fill-up before each. */
+    fun monthCost(start: Long): Double? {
+        val end = java.util.Calendar.getInstance().apply { timeInMillis = start; add(java.util.Calendar.MONTH, 1) }.timeInMillis
+        return FuelPrices.trips(trips.filter { (it.startMillis ?: 0L) in start until end }, log)?.total
+    }
 
     @Composable
     fun line(label: String, value: String, note: String?, first: Boolean) {
@@ -200,7 +214,7 @@ private fun FuelStatsSheet(vm: AppViewModel, ui: UiState, s: AppSettings, onDism
                     Column {
                         line("Odometer", fmtDistance(st?.odometerKm, s), null, true)
                         if (lifeAvg != null) line("Average since new", "≈ " + FuelEconomy.format(lifeAvg, s.fuelEconomyUnit), null, false)
-                        if (lifeL != null) line("Fuel since new", "≈ ${Math.round(lifeL)} l", money(lifeL), false)
+                        if (lifeL != null) line("Fuel since new", "≈ ${Math.round(lifeL)} l", money(FuelPrices.average(log)?.let { lifeL * it }), false)
                     }
                 }
                 if (lifeL == null) Text("The car doesn't share its fuel counter, so there is no average since new.", style = Type.tiny, color = c.muted)
@@ -215,7 +229,7 @@ private fun FuelStatsSheet(vm: AppViewModel, ui: UiState, s: AppSettings, onDism
                             fmtDistance(m.km, s, 1), L10n.tr(if (m.trips == 1) "1 trip" else "${m.trips} trips"), hours(m.seconds).takeIf { m.seconds > 0 },
                             m.lPer100?.let { FuelEconomy.format(it, s.fuelEconomyUnit) },
                         ).joinToString(" · ")
-                        val value = listOfNotNull(if (m.liters > 0) "${one(m.liters)} l" else null, money(m.liters.takeIf { it > 0 })).joinToString("  ").ifEmpty { "—" }
+                        val value = listOfNotNull(if (m.liters > 0) "${one(m.liters)} l" else null, money(monthCost(m.startMillis).takeIf { m.liters > 0 })).joinToString("  ").ifEmpty { "—" }
                         if (i > 0) Divider()
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column(Modifier.weight(1f)) {
@@ -234,13 +248,16 @@ private fun FuelStatsSheet(vm: AppViewModel, ui: UiState, s: AppSettings, onDism
                 LfCard(radius = 20.dp, padding = PaddingValues(0.dp)) {
                     Column {
                         fills.forEachIndexed { i, f ->
-                            val note = listOfNotNull("${Math.round(f.fromPct)} % → ${Math.round(f.toPct)} %", f.kmSincePrevious?.let { fmtDistance(it, s, 1) }).joinToString(" · ")
-                            val value = listOfNotNull(f.liters?.let { "≈ ${Math.round(it)} l" }, money(f.liters)).joinToString("  ").ifEmpty { "+${Math.round(f.toPct - f.fromPct)} %" }
+                            val l = f.liters(tank)?.takeIf { f.source != FuelFill.START }
+                            val note = listOfNotNull(if (f.source == FuelFill.START) L10n.tr("Starting price") else "${Math.round(f.fromPct)} % → ${Math.round(f.toPct)} %",
+                                f.price?.let { String.format(Locale.US, "%.2f %s/l", it, cfg.currency) } ?: L10n.tr("No price recorded")).joinToString(" · ")
+                            val value = listOfNotNull(l?.let { "≈ ${Math.round(it)} l" }, money(l?.let { x -> f.price?.let { x * it } })).joinToString("  ").ifEmpty { "+${Math.round(f.toPct - f.fromPct)} %" }
                             if (i > 0) Divider()
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth().clickable { openFill = f }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Column(Modifier.weight(1f)) {
-                                    androidx.compose.material3.Text(timeFmt.format(Date(f.atMillis)), style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.text)
+                                    androidx.compose.material3.Text(timeFmt.format(Date(f.at)), style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.text)
                                     androidx.compose.material3.Text(note, style = Type.tiny, color = c.muted)
+                                    fillNote(f)?.let { Text(it, style = Type.tiny, color = c.orangeInk) }
                                 }
                                 androidx.compose.material3.Text(value, style = Type.label, color = c.text)
                             }
@@ -250,8 +267,8 @@ private fun FuelStatsSheet(vm: AppViewModel, ui: UiState, s: AppSettings, onDism
                 Text(
                     when {
                         s.tankLiters > 0 -> "Litres are worked out from your tank size (${s.tankLiters.toInt()} l) and the fuel gauge, so they are estimates."
-                        tankGuess != null -> "Litres are estimates: the tank looks like about ${Math.round(tankGuess)} l, worked out from the fuel gauge. You can set the tank size under the fuel price."
-                        else -> "Set the tank size under the fuel price to see litres and cost for each fill-up."
+                        tankGuess != null -> "Litres are estimates: the tank looks like about ${Math.round(tankGuess)} l, worked out from the fuel gauge. You can set the tank size on the fuel card."
+                        else -> "Set the tank size on the fuel card to see litres and cost for each fill-up."
                     },
                     style = Type.tiny, color = c.muted,
                 )

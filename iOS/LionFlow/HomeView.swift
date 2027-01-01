@@ -140,6 +140,8 @@ struct HomeView: View {
 
     @ViewBuilder private var notes: some View {
         if model.isDemo && !model.hideDemoBanner { DemoBanner() }
+        // A fill-up or a charge just happened: what did it cost?
+        PriceAskCard()
         AppUpdateNotes()
         NoStatusCard()
         QuietCarCard()
@@ -960,7 +962,7 @@ private struct FuelMonthCard: View {
             let km = month.reduce(0.0) { $0 + $1.distanceKm }
             let liters = FuelStats.liters(month)
             let fuelKm = month.filter { $0.liters != nil }.reduce(0.0) { $0 + $1.distanceKm }
-            let cost = FuelStats.cost(liters, s.fuelPrice)
+            let cost = FuelPrices.trips(month, FuelLog.fills)
             LfCard(onTap: { model.setTab(.trips); model.loadTrips() }) {
                 HStack {
                     T("Fuel this month").font(LfType.label).foregroundColor(c.text).frame(maxWidth: .infinity, alignment: .leading)
@@ -970,9 +972,10 @@ private struct FuelMonthCard: View {
                     Plain(liters > 0 ? Fmt.fixed(liters, 1) + " l" : "—").font(.system(size: 30, weight: .semibold)).foregroundColor(c.text)
                     Spacer()
                     if let cost = cost {
-                        Plain("≈ " + fuelMoney(cost, ChargeLog.places.currency)).font(.system(size: 20, weight: .semibold)).foregroundColor(c.accentInk)
+                        Plain("≈ " + fuelMoney(cost.total, ChargeLog.places.currency) + (cost.borrowed ? " ⚠" : ""))
+                            .font(.system(size: 20, weight: .semibold)).foregroundColor(cost.borrowed ? c.orangeInk : c.accentInk)
                     } else if liters > 0 {
-                        T("Set the fuel price").font(.system(size: 13, weight: .semibold)).foregroundColor(c.accentInk)
+                        T("Add the price at your next fill-up").font(.system(size: 13, weight: .semibold)).foregroundColor(c.accentInk)
                     }
                 }
                 HStack {

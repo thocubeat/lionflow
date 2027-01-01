@@ -368,6 +368,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings.update { it.copy(carName = settings.nameFor(v.vin) ?: ("My " + no.lionflow.app.model.Brands.current.display)) }
         settings.pendingPrograms = ""
         no.lionflow.app.model.ChargeLog.setVin(v.vin)
+        no.lionflow.app.model.FuelLog.setVin(v.vin)
         no.lionflow.app.model.ChargePower.setVin(v.vin)
         no.lionflow.app.widget.WidgetData.clear(getApplication())
         unreachableRetry?.cancel(); unreachableRetries = 0
@@ -595,7 +596,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val accs = settings.accounts()
         settings.saveAccounts(if (accs.any { it.id == cur }) accs.map { if (it.id == cur) it.copy(brand = settings.value.brand, country = settings.value.country) else it }
             else accs + no.lionflow.app.data.SettingsStore.Account(cur, settings.value.brand, settings.value.country))
-        v?.let { no.lionflow.app.model.ChargeLog.setVin(it.vin); no.lionflow.app.model.ChargePower.setVin(it.vin) }
+        v?.let { no.lionflow.app.model.ChargeLog.setVin(it.vin); no.lionflow.app.model.FuelLog.setVin(it.vin); no.lionflow.app.model.ChargePower.setVin(it.vin) }
         // A car on a newly added account doesn't take the name of the car that was open before (a second car showed the first one's name).
         v?.let { car ->
             val brand = no.lionflow.app.model.Brand.of(settings.value.brand)
@@ -677,10 +678,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = no.lionflow.app.demo.Demo
         d.load(getApplication())
         no.lionflow.app.model.ChargeLog.enterDemo(getApplication(), d.VIN, d.sessions(), d.places())
+        val demoTrips = d.trips()
+        no.lionflow.app.model.FuelLog.enterDemo(getApplication(), d.VIN, d.fills(demoTrips))
         val now = System.currentTimeMillis()
         java.io.File(getApplication<Application>().cacheDir, "demo_photo.jpg").delete()
         val car = d.vehicle
-        _ui.update { it.copy(phase = Phase.Ready, photoPath = null, vehicle = car, vehicles = listOf(car), status = d.status(), trips = d.trips(), lastRefresh = now, now = now) }
+        _ui.update { it.copy(phase = Phase.Ready, photoPath = null, vehicle = car, vehicles = listOf(car), status = d.status(), trips = demoTrips, lastRefresh = now, now = now) }
         startTicker()
         loadLocationAndWeather()
     }
@@ -689,6 +692,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         no.lionflow.app.demo.Demo.setOn(app, false)
         no.lionflow.app.model.ChargeLog.exitDemo()
+        no.lionflow.app.model.FuelLog.exitDemo()
         // The demo may have shown another brand: go back to the account's own, or its server is asked as the wrong brand.
         val brand = settings.demoPrevBrand.ifBlank { settings.value.brand }
         settings.demoPrevBrand = ""
@@ -732,7 +736,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.value = UiState(photoPath = curPhoto(), serviceHistory = loadHistory())
             val v = api.cachedVehicle()
             if (v != null) { settings.update { it.copy(carName = settings.nameFor(v.vin, no.lionflow.app.model.Brand.of(next.brand)) ?: ("My " + no.lionflow.app.model.Brand.of(next.brand).display)) }
-                no.lionflow.app.model.ChargeLog.setVin(v.vin); no.lionflow.app.model.ChargePower.setVin(v.vin) }
+                no.lionflow.app.model.ChargeLog.setVin(v.vin); no.lionflow.app.model.FuelLog.setVin(v.vin); no.lionflow.app.model.ChargePower.setVin(v.vin) }
             decideStartPhase()
             return
         }
@@ -1695,6 +1699,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val imported = loadImportedTrips()
                 val merged = withCarTrips((all + imported).distinctBy { it.id }).sortedByDescending { it.startMillis ?: 0L }
                 _ui.update { it.copy(trips = merged, tripsLoading = false, status = it.status?.let { st -> withTripFuel(st, merged) }) }
+                // The fill-ups the trips show (and, the first time, the ones before this version, at the old price setting).
+                if (_ui.value.vehicle?.vin == v.vin) no.lionflow.app.model.FuelLog.syncTrips(merged, settings.value.fuelPrice)
                 autoTagNow()
             } catch (e: Exception) {
                 // Offline or a server error: the history saved on this phone (if kept) still shows.

@@ -86,6 +86,7 @@ struct TripsView: View {
     let wide: Bool
     @State private var period = "week"
     @State private var open: PickedTrip?
+    @State private var openFill: FuelFill?
 
     var body: some View {
         let ui = model.ui
@@ -120,6 +121,9 @@ struct TripsView: View {
         .sheet(item: $open) { picked in
             TripDetail(trip: picked.trip, mildHybrid: sum.mildHybrid) { open = nil }.environmentObject(model).environment(\.lf, c)
         }
+        .background(EmptyView().sheet(item: $openFill) { f in
+            FillEditor(fill: f) { openFill = nil }.environment(\.lf, c)
+        })
     }
 
     @ViewBuilder private func empty(_ ui: UiState) -> some View {
@@ -172,14 +176,126 @@ struct TripsView: View {
     private func tripList(_ sum: TripsSummary, _ ui: UiState, _ s: AppSettings) -> some View {
         let battery: Double? = (sum.mildHybrid ? nil : ui.status).map { ChargePower.usableKwh($0) }
         let currency = ChargeLog.places.currency
+        let rows = HistoryRow.rows(Array(sum.list.prefix(50)), FuelLog.fills, all: ui.trips)
+        let tank = tankFor(model)
         return LfCard(padding: 0) {
             VStack(spacing: 0) {
-                ForEach(Array(sum.list.prefix(50).enumerated()), id: \.element.id) { i, t in
-                    if i > 0 { LfDivider() }
-                    TripRow(trip: t, mildHybrid: sum.mildHybrid, battery: battery, currency: currency) { open = PickedTrip(trip: t) }
+                ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                    // A fill-up is its own line between two trips: no dividers next to it.
+                    if i > 0, row.isTrip, rows[i - 1].isTrip { LfDivider() }
+                    switch row {
+                    case .gap(let n):
+                        TripGapRow(trips: n)
+                    case .trip(let t):
+                        TripRow(trip: t, mildHybrid: sum.mildHybrid, battery: battery, currency: currency) { open = PickedTrip(trip: t) }
+                    case .fill(let f):
+                        FillRow(fill: f, tank: tank, currency: currency) { openFill = f }
+                    }
                 }
             }
         }
+    }
+}
+
+/** A line of the trip history: a trip, or a fill-up at its place among them. */
+private enum HistoryRow: Identifiable {
+    case trip(Trip)
+    case fill(FuelFill)
+    /// Trips left out of the list (by the period or the 50 shown) between a fill-up and the trips shown.
+    case gap(Int)
+
+    var id: String {
+        switch self {
+        case .trip(let t): return "t" + t.id
+        case .fill(let f): return "f\(f.id)"
+        case .gap: return "gap"
+        }
+    }
+
+    var isTrip: Bool { if case .trip = self { return true } else { return false } }
+
+    /// The trips, newest first, with each fill-up at its place: those since the oldest trip shown (and any newer
+    /// than the newest trip, the last fill-up), and at the bottom always the one the oldest trip shown is priced by,
+    /// even when it is older than the period.
+    /// Trips between that fill-up and the oldest trip shown that are left out (`all`: every trip loaded) get a gap
+    /// line above it.
+    static func rows(_ trips: [Trip], _ fills: [FuelFill], all: [Trip] = []) -> [HistoryRow] {
+        guard let oldest = trips.compactMap({ $0.startMillis }).min() else { return trips.map { .trip($0) } }
+        var out: [HistoryRow] = []
+        let base = fills.filter { $0.at < oldest }.max { $0.at < $1.at }
+        let hidden = base.map { b in all.filter { t in t.startMillis.map { $0 > b.at && $0 < oldest } ?? false }.count } ?? 0
+        var pending = stableSorted(fills.filter { $0.at >= oldest } + (base.map { [$0] } ?? [])) { $0.at > $1.at }
+        for t in trips {
+            let when = t.startMillis ?? t.endMillis ?? Int64.min
+            while let f = pending.first, f.at > when {
+                out.append(.fill(f))
+                pending.removeFirst()
+            }
+            out.append(.trip(t))
+        }
+        for f in pending {
+            if hidden > 0, f.at == base?.at { out.append(.gap(hidden)) }
+            out.append(.fill(f))
+        }
+        return out
+    }
+}
+
+/** "⋮ 12 trips not shown": a break in the list, above the fill-up the oldest trip shown is priced by. */
+private struct TripGapRow: View {
+    @Environment(\.lf) private var c
+    let trips: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Plain("⋮").font(LfType.small).foregroundColor(c.muted)
+            T(trips == 1 ? "1 trip not shown" : "\(trips) trips not shown").font(LfType.tiny).foregroundColor(c.muted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 2)
+    }
+}
+
+/**
+ * A fill-up in the trip history, as a marker on a line between the trips (not a row like a trip): a pill with the
+ * gauge, the litres and the price, orange when no price was given. Tapping it opens `FillEditor`.
+ */
+private struct FillRow: View {
+    @Environment(\.lf) private var c
+    let fill: FuelFill
+    let tank: Double?
+    let currency: String
+    let onOpen: () -> Void
+
+    var body: some View {
+        let priced = fill.price != nil
+        let ink = priced ? c.accentInk : c.orangeInk
+        let what = fill.source == FuelFill.start ? tr("Starting price") : fillLine(fill, tank)
+        let text = what + " · " + (fill.price.map { "\(Fmt.fixed($0, 2)) \(currency)/l" } ?? tr("No price recorded"))
+        return VStack(spacing: 2) {
+            HStack(spacing: 0) {
+                Rectangle().fill(c.line2).frame(height: 1)
+                HStack(spacing: 6) {
+                    LfIcon(LfIcons.fuel, ink, 14).accessibilityLabel(tr("Fill-up"))
+                    Plain(text).font(LfType.tiny.weight(.semibold)).foregroundColor(ink).lineLimit(1).fitLine(0.75)
+                    // Tapping it opens the price: the pencil says so.
+                    LfIcon(LfIcons.edit, c.blueInk, 13)   // the trips' icon colour
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill((priced ? c.accent : c.orange).opacity(priced ? 0.14 : 0.18)))
+                .padding(.horizontal, 8)
+                .layoutPriority(1)
+                Rectangle().fill(c.line2).frame(height: 1)
+            }
+            if fill.legacy {
+                T(fill.price != nil ? "Price from your old setting, tap to edit" : "No price recorded: your newest price is used").font(LfType.tiny).foregroundColor(c.muted)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .tap(onOpen)
     }
 }
 
@@ -203,7 +319,6 @@ private struct TripRow: View {
         if let k = trip.kwh, k > 0 { used = k } else if let a = trip.avgKwhPer100 { used = a * trip.distanceKm / 100 }
         if let used = used, let battery = battery, battery > 0 { out.append("−" + Fmt.fixed(used / battery * 100, 0) + " % · " + approx + one(used) + " kWh") }
         if let l = trip.avgLPer100 { out.append(FuelEconomy.format(l, s.fuelEconomyUnit)) }
-        if s.fuelPrice > 0, let l = trip.liters { out.append("≈ " + fuelMoney(l * s.fuelPrice, currency)) }
         return out
     }
 
@@ -229,6 +344,10 @@ private struct TripRow: View {
             VStack(alignment: .trailing, spacing: 0) {
                 Plain(fmtDistance(trip.distanceKm, model.prefs, decimals: 1)).font(.system(size: 17, weight: .semibold)).foregroundColor(c.text)
                 ForEach(lines, id: \.self) { line in Plain(line).font(LfType.tiny).foregroundColor(c.muted) }
+                // The fuel at the price of the fill-up before the trip; ⚠ when that one had no price and another's is used.
+                if let cost = FuelPrices.trip(trip, FuelLog.fills) {
+                    Plain("≈ " + fuelMoney(cost.total, currency) + (cost.borrowed ? " ⚠" : "")).font(LfType.tiny).foregroundColor(cost.borrowed ? c.orangeInk : c.muted)
+                }
             }
             .tap(onOpen)
         }
@@ -291,8 +410,8 @@ private struct TripDetail: View {
         var energy: String? = nil
         if !mildHybrid, let k = trip.kwh, k > 0 { energy = (trip.energyEstimated ? "≈ " : "") + one(k) + " kWh" }
         let fuel = trip.liters.map { one($0) + " l" }
-        var fuelCost: String? = nil
-        if s.fuelPrice > 0, let l = trip.liters { fuelCost = "≈ " + fuelMoney(l * s.fuelPrice, ChargeLog.places.currency) }
+        let priced = FuelPrices.trip(trip, FuelLog.fills)
+        let fuelCost: String? = priced.map { "≈ " + fuelMoney($0.total, ChargeLog.places.currency) + ($0.borrowed ? " ⚠" : "") }
         var battery: String? = nil
         if !mildHybrid, let a = trip.batteryStartPct, let b = trip.batteryEndPct { battery = "\(a.roundToLong) → \(b.roundToLong) %" }
         var energyCost: String? = nil
@@ -347,6 +466,9 @@ private struct TripDetail: View {
                         Color.clear.frame(maxWidth: .infinity).frame(height: 1)
                     }
                 }
+                if priced?.borrowed == true {
+                    T("No price was recorded for some fill-ups: the nearest price is used.").font(LfType.tiny).foregroundColor(c.orangeInk)
+                }
                 // The battery at the start and the end, and what the energy used costs at the home price (Charging log →
                 // places), when both are known.
                 if battery != nil || energyCost != nil {
@@ -386,7 +508,7 @@ private struct TripDetail: View {
     }
 }
 
-/// Correct a trip by hand: when it started and ended, the distance and the energy used.
+/// Correct a trip by hand: when it started and ended, the distance and (cars with a battery) the energy used.
 private struct TripEditSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.lf) private var c
@@ -419,10 +541,13 @@ private struct TripEditSheet: View {
                     TextField("", text: $dist).keyboardType(.decimalPad).font(LfType.body).foregroundColor(c.text)
                         .padding(12).background(RoundedRectangle(cornerRadius: 12).strokeBorder(c.line2, lineWidth: 1))
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    T("Energy used (kWh)").font(LfType.tiny).foregroundColor(c.muted)
-                    TextField("", text: $kwh).keyboardType(.decimalPad).font(LfType.body).foregroundColor(c.text)
-                        .padding(12).background(RoundedRectangle(cornerRadius: 12).strokeBorder(c.line2, lineWidth: 1))
+                // Petrol, diesel and mild hybrid cars have no battery to drive on: no energy to correct.
+                if Caps.battery(model.ui.status) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        T("Energy used (kWh)").font(LfType.tiny).foregroundColor(c.muted)
+                        TextField("", text: $kwh).keyboardType(.decimalPad).font(LfType.body).foregroundColor(c.text)
+                            .padding(12).background(RoundedRectangle(cornerRadius: 12).strokeBorder(c.line2, lineWidth: 1))
+                    }
                 }
                 T("Your changes are kept, also when Peugeot sends the trip again.").font(LfType.tiny).foregroundColor(c.muted)
                 HStack {
@@ -534,36 +659,44 @@ private struct HybridStats: View {
 
 // MARK: Fuel
 
-/** On the Trips tab: fuel used and what it cost in the period, the price per litre, and the way in to the statistics. */
+/** On the Trips tab: fuel used and what it cost in the period (at each fill-up's price), the tank size, and the way in to the statistics. */
 private struct FuelCard: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.lf) private var c
     let trips: [Trip]
-    @State private var editPrice = false
+    @State private var editTank = false
     @State private var showStats = false
 
     var body: some View {
-        let s = model.prefs
         let currency = ChargeLog.places.currency
         let liters = FuelStats.liters(trips)
-        let cost = FuelStats.cost(liters, s.fuelPrice)
+        let cost = FuelPrices.trips(trips, FuelLog.fills)
         LfCard {
             HStack {
                 T("Fuel cost").font(LfType.label).foregroundColor(c.text).frame(maxWidth: .infinity, alignment: .leading)
-                Plain(s.fuelPrice > 0 ? "\(Fmt.fixed(s.fuelPrice, 2)) \(currency)/l" : tr("Set the fuel price")).font(.system(size: 13, weight: .semibold)).foregroundColor(c.accentInk)
+                T("Tank size").font(.system(size: 13, weight: .semibold)).foregroundColor(c.accentInk)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 4)
-                    .tap { editPrice = true }
+                    .tap { editTank = true }
             }
             HStack(alignment: .top) {
                 Stat(value: liters > 0 ? "\(one(liters)) l" : "—", label: "fuel used")
-                Stat(value: cost.map { "≈ " + fuelMoney($0, currency) } ?? "—", label: "fuel cost")
+                Stat(value: cost.map { "≈ " + fuelMoney($0.total, currency) + ($0.borrowed ? " ⚠" : "") } ?? "—", label: "fuel cost")
             }
             if liters <= 0 && !trips.isEmpty { T("The car hasn't sent fuel figures for these trips.").font(LfType.tiny).foregroundColor(c.muted) }
+            if cost?.borrowed == true {
+                T("No price was recorded for some fill-ups: the nearest price is used.").font(LfType.tiny).foregroundColor(c.orangeInk)
+            } else if cost == nil && liters > 0 {
+                T("Add the price at your next fill-up").font(LfType.tiny).foregroundColor(c.muted)
+            }
+            HStack(alignment: .top, spacing: 8) {
+                LfIcon(LfIcons.info, c.blueInk, 16)
+                T("Each fill-up in the list below has its own price: tap one to set or change it.").font(LfType.tiny).foregroundColor(c.text2)
+            }
             SecondaryButton("Months, fill-ups and records") { showStats = true }
         }
-        .sheet(isPresented: $editPrice) {
-            FuelPriceEditor(currency: currency) { editPrice = false }.environmentObject(model).environment(\.lf, c)
+        .sheet(isPresented: $editTank) {
+            TankEditor { editTank = false }.environmentObject(model).environment(\.lf, c)
         }
         .background(EmptyView().sheet(isPresented: $showStats) {
             FuelStatsSheet { showStats = false }.environmentObject(model).environment(\.lf, c)
@@ -571,13 +704,11 @@ private struct FuelCard: View {
     }
 }
 
-/** Price per litre, and the tank size (left empty, it is worked out from the fuel gauge). */
-struct FuelPriceEditor: View {
+/** The tank size (left empty, it is worked out from the fuel gauge). The price is given for each fill-up. */
+struct TankEditor: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.lf) private var c
-    let currency: String
     let onClose: () -> Void
-    @State private var price = ""
     @State private var tank = ""
     @State private var unit = ""
     @State private var loaded = false
@@ -591,15 +722,12 @@ struct FuelPriceEditor: View {
     }
 
     private func save() {
-        var p = 0.0
-        if let v = JSONValue.javaParseDouble(price), v > 0, v < 100_000 { p = v }
         var t = 0.0
         if let v = JSONValue.javaParseDouble(tank), v >= 10, v <= 200 { t = v }
         var u = 0.0
         if let v = JSONValue.javaParseDouble(unit), v >= 0.1, v <= 1000 { u = v }
         let changed = u != model.prefs.fuelUnitMl
         model.update {
-            $0.fuelPrice = p
             $0.tankLiters = t
             $0.fuelUnitMl = u
         }
@@ -611,14 +739,7 @@ struct FuelPriceEditor: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                T("Fuel price").font(LfType.stat).foregroundColor(c.text).padding(.bottom, 4)
-                T("What a litre costs you. It is used for the fuel cost of trips, months and fill-ups. The currency is chosen in Settings, under Units.")
-                    .font(LfType.small).foregroundColor(c.muted)
-                LfField(label: "Price per litre (\(currency)/l)", text: $price, keyboard: .decimalPad)
-                    .onChange(of: price) { v in
-                        let clean = String(v.replacingOccurrences(of: ",", with: ".").filter { $0.isNumber || $0 == "." }.prefix(7))
-                        if clean != v { price = clean }
-                    }
+                T("Tank size").font(LfType.stat).foregroundColor(c.text).padding(.bottom, 4)
                 T("Tank size in litres. Leave it empty and LionFlow works it out from the fuel gauge.").font(LfType.small).foregroundColor(c.muted)
                 LfField(label: "Tank size (l)", text: $tank, keyboard: .numberPad)
                     .onChange(of: tank) { v in
@@ -646,7 +767,6 @@ struct FuelPriceEditor: View {
             if loaded { return }
             loaded = true
             let s = model.prefs
-            price = s.fuelPrice > 0 ? Fmt.fixed(s.fuelPrice, 2) : ""
             tank = s.tankLiters > 0 ? whole(s.tankLiters) : ""
             unit = s.fuelUnitMl > 0 ? ml(s.fuelUnitMl) : ""
         }
@@ -689,14 +809,20 @@ private struct FuelStatsSheet: View {
     @Environment(\.lf) private var c
     let onDismiss: () -> Void
 
-    private func money(_ liters: Double?) -> String? {
-        FuelStats.cost(liters, model.prefs.fuelPrice).map { "≈ " + fuelMoney($0, ChargeLog.places.currency) }
+    private func money(_ cost: FuelCost?) -> String? {
+        cost.map { "≈ " + fuelMoney($0.total, ChargeLog.places.currency) + ($0.borrowed ? " ⚠" : "") }
+    }
+
+    /** Litres at one price: a fill-up's own, or the average of those given (the fuel since new). */
+    private func money(_ liters: Double?, _ price: Double?) -> String? {
+        guard let l = liters, l > 0, let p = price else { return nil }
+        return money(FuelCost(total: l * p, borrowed: false))
     }
 
     private func sinceNew(_ st: VehicleStatus?) -> [StatLine] {
         var out = [StatLine(id: 0, label: "Odometer", value: fmtDistance(st?.odometerKm, model.prefs))]
         if let avg = FuelStats.lifetimeLPer100(st, unitMl: model.prefs.fuelUnitMl) { out.append(StatLine(id: 1, label: "Average since new", value: "≈ " + FuelEconomy.format(avg, model.prefs.fuelEconomyUnit))) }
-        if let l = FuelStats.lifetimeLiters(st, unitMl: model.prefs.fuelUnitMl) { out.append(StatLine(id: 2, label: "Fuel since new", value: "≈ \(l.roundToLong) l", note: money(l))) }
+        if let l = FuelStats.lifetimeLiters(st, unitMl: model.prefs.fuelUnitMl) { out.append(StatLine(id: 2, label: "Fuel since new", value: "≈ \(l.roundToLong) l", note: money(l, FuelPrices.average(FuelLog.fills)))) }
         return out
     }
 
@@ -709,7 +835,9 @@ private struct FuelStatsSheet: View {
             var value: [String] = []
             if m.liters > 0 {
                 value.append("\(one(m.liters)) l")
-                if let cost = money(m.liters) { value.append(cost) }
+                let monthEnd = FuelStats.monthStart(m.startMillis + 32 * 86_400_000)
+                let inMonth = trips.filter { ($0.startMillis ?? 0) >= m.startMillis && ($0.startMillis ?? 0) < monthEnd }
+                if let cost = money(FuelPrices.trips(inMonth, FuelLog.fills)) { value.append(cost) }
             }
             let name = TimeFmt.format(m.startMillis, "LLLL yyyy")
             return StatLine(id: i, label: name.prefix(1).uppercased(with: L10n.locale) + name.dropFirst(), value: value.isEmpty ? "—" : value.joined(separator: "  "),
@@ -717,15 +845,18 @@ private struct FuelStatsSheet: View {
         }
     }
 
-    private func fillLines(_ trips: [Trip], _ tank: Double?) -> [StatLine] {
-        let s = model.prefs
-        return FuelStats.fillUps(trips, tank).prefix(30).enumerated().map { i, f in
-            var note = ["\(f.fromPct.roundToLong) % → \(f.toPct.roundToLong) %"]
-            if let km = f.kmSincePrevious { note.append(fmtDistance(km, s, decimals: 1)) }
+    /** The fill-ups LionFlow keeps (seen live or in the trips), with what each cost at its own price. */
+    private func fillLines(_ tank: Double?) -> [StatLine] {
+        let currency = ChargeLog.places.currency
+        return FuelLog.fills.prefix(30).enumerated().map { i, f in
+            let start = f.source == FuelFill.start
+            var note = [start ? tr("Starting price") : "\(f.fromPct.roundToLong) % → \(f.toPct.roundToLong) %"]
+            note.append(f.price.map { "\(Fmt.fixed($0, 2)) \(currency)/l" } ?? tr("No price recorded"))
             var value: [String] = []
-            if let l = f.liters { value.append("≈ \(l.roundToLong) l") }
-            if let cost = money(f.liters) { value.append(cost) }
-            return StatLine(id: i, label: TimeFmt.format(f.atMillis, "d MMM · HH:mm"), value: value.isEmpty ? "+\((f.toPct - f.fromPct).roundToLong) %" : value.joined(separator: "  "),
+            let l = start ? nil : f.liters(tank)
+            if let l = l { value.append("≈ \(l.roundToLong) l") }
+            if let cost = money(l, f.price) { value.append(cost) }
+            return StatLine(id: i, label: TimeFmt.format(f.at, "d MMM · HH:mm"), value: value.isEmpty ? "+\((f.toPct - f.fromPct).roundToLong) %" : value.joined(separator: "  "),
                             note: note.joined(separator: " · "), translate: false)
         }
     }
@@ -746,8 +877,8 @@ private struct FuelStatsSheet: View {
     private func tankNote(_ guess: Double?) -> String {
         let s = model.prefs
         if s.tankLiters > 0 { return "Litres are worked out from your tank size (\(whole(s.tankLiters)) l) and the fuel gauge, so they are estimates." }
-        if let g = guess { return "Litres are estimates: the tank looks like about \(g.roundToLong) l, worked out from the fuel gauge. You can set the tank size under the fuel price." }
-        return "Set the tank size under the fuel price to see litres and cost for each fill-up."
+        if let g = guess { return "Litres are estimates: the tank looks like about \(g.roundToLong) l, worked out from the fuel gauge. You can set the tank size on the fuel card." }
+        return "Set the tank size on the fuel card to see litres and cost for each fill-up."
     }
 
     private func title(_ text: String) -> some View {
@@ -761,7 +892,7 @@ private struct FuelStatsSheet: View {
         let guess = FuelStats.tankEstimate(trips)
         let tank: Double? = model.prefs.tankLiters > 0 ? model.prefs.tankLiters : guess
         let months = monthLines(trips)
-        let fills = fillLines(trips, tank)
+        let fills = fillLines(tank)
         let records = recordLines(FuelStats.records(trips))
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {

@@ -370,8 +370,8 @@ final class AppModelTests: XCTestCase {
         s.settings.update { $0.homeHidden = "fuel" }
         await until("settings") { m.prefs.homeHidden == "fuel" }
 
-        m.openSetting("fuelPrice")
-        XCTAssertEqual(m.focusSetting, "fuelPrice")
+        m.openSetting("tankLiters")
+        XCTAssertEqual(m.focusSetting, "tankLiters")
         XCTAssertEqual(m.ui.tab, .settings)
 
         // Opened again: the same settings.

@@ -114,11 +114,13 @@ object Backup {
                     val file = name.substringAfterLast('/')
                     if (file.startsWith("car_photo_")) sp.putString(k, File(ctx.filesDir, file).absolutePath)
                 }
-                // The charging log: sessions, the one going on, and the places with their prices.
+                // The charging log: sessions, the one going on, and the places with their prices; and the fill-ups.
                 k.startsWith("log.") -> {
                     val key = k.removePrefix("log.")
                     val text = v as? String ?: continue
                     when {
+                        key.startsWith("fillsSince") -> text.toLongOrNull()?.let { log.putLong(key, it) }
+                        key.startsWith("fills") || key.startsWith("gauge") -> log.putString(key, text)
                         key == "places" || key.startsWith("sessions") || key.startsWith("active") -> log.putString(key, text)
                         key.startsWith("healthKwh") -> text.toFloatOrNull()?.let { log.putFloat(key, it) }
                         key.startsWith("healthFrom") -> text.toLongOrNull()?.let { log.putLong(key, it) }

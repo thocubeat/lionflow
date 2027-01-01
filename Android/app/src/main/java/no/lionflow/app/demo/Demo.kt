@@ -4,6 +4,8 @@ import android.content.Context
 import no.lionflow.app.api.Vehicle
 import no.lionflow.app.model.ChargePlace
 import no.lionflow.app.model.ChargeSession
+import no.lionflow.app.model.FuelFill
+import no.lionflow.app.model.FuelPrices
 import no.lionflow.app.model.PlacesConfig
 import no.lionflow.app.model.Program
 import no.lionflow.app.model.Trip
@@ -183,6 +185,18 @@ object Demo {
             level = after
             withGauge
         }.sortedByDescending { it.startMillis }
+    }
+
+    /**
+     * The fill-ups [trips] show, each with a price around 1.85 €/l, except the second newest: it has none, so the
+     * warning for a borrowed price shows. None for the electric car.
+     */
+    fun fills(trips: List<Trip>): List<FuelFill> {
+        if (kind == "electric") return emptyList()
+        val r = Random(11)
+        return FuelPrices.mergeTrips(emptyList(), trips, legacyBefore = 0L, legacyPrice = null).mapIndexed { i, f ->
+            f.copy(price = if (i == 1) null else Math.round((1.79 + r.nextDouble(0.0, 0.14)) * 1000) / 1000.0, asked = true)
+        }
     }
 
     fun places() = PlacesConfig(

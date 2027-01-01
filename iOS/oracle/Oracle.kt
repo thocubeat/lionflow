@@ -96,7 +96,7 @@ fun main(args: Array<String>) {
         o.put("monthly", arr(FuelStats.monthly(trips).map { JSONObject().put("start", l(it.startMillis)).put("km", d(it.km)).put("trips", it.trips).put("liters", d(it.liters))
             .put("kmWithFuel", d(it.kmWithFuel)).put("seconds", d(it.seconds)).put("lPer100", d(it.lPer100)) }))
         val tank = FuelStats.tankEstimate(trips)
-        o.put("tank", d(tank)).put("liters", d(FuelStats.liters(trips))).put("cost", d(FuelStats.cost(FuelStats.liters(trips), 21.49))).put("noCost", d(FuelStats.cost(0.0, 20.0)))
+        o.put("tank", d(tank)).put("liters", d(FuelStats.liters(trips)))
         for ((name, t) in listOf("fillUps" to tank, "fillUps50" to 50.0, "fillUpsNoTank" to null))
             o.put(name, arr(FuelStats.fillUps(trips, t).map { JSONObject().put("at", l(it.atMillis)).put("from", d(it.fromPct)).put("to", d(it.toPct)).put("liters", d(it.liters)).put("km", d(it.kmSincePrevious)) }))
         val r = FuelStats.records(trips)

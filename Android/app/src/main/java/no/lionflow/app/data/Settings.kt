@@ -40,6 +40,8 @@ data class AppSettings(
     val notifyService: Boolean = false,
     /** Plug-in reminder: at [plugInAt] (minutes after midnight), if the car isn't plugged in and below [plugInBelowPct]. */
     val notifyPlugIn: Boolean = false,
+    /** Ask for the price after a fill-up or a charge (a notification; the question is on the home screen too). */
+    val notifyPriceAsk: Boolean = true,
     val plugInAt: Int = 21 * 60 + 30,
     val plugInBelowPct: Int = 40,
     val carName: String = "My Peugeot",
@@ -115,7 +117,8 @@ data class AppSettings(
     val bannerDriving: Boolean = true,
     val bannerPrivacy: Boolean = true,
     val bannerFog: Boolean = true,
-    val fuelPrice: Double = 0.0,        // price per litre, in the currency used for charging costs; 0 = not set
+    /** The single fuel price older versions had (per litre). Now each fill-up has its own: this one only prices the fill-ups from before. */
+    val fuelPrice: Double = 0.0,
     val tankLiters: Double = 0.0,       // tank size for fill-up litres; 0 = worked out from the fuel gauge
     val fuelUnitMl: Double = 0.0,       // ml per unit of the car's fuel figures (trips and lifetime counter); 0 = worked out
 ) {
@@ -168,6 +171,7 @@ class SettingsStore internal constructor(private val p: SharedPreferences, priva
         notifyLowBattery = p.getBoolean("nLow", true),
         notifyService = p.getBoolean("nService", false),
         notifyPlugIn = p.getBoolean("nPlugIn", false),
+        notifyPriceAsk = p.getBoolean("nPrice", true),
         plugInAt = p.getInt("plugInAt", 21 * 60 + 30),
         plugInBelowPct = p.getInt("plugInBelowPct", 40),
         carName = p.getString("carName", "My Peugeot") ?: "My Peugeot",
@@ -272,6 +276,7 @@ class SettingsStore internal constructor(private val p: SharedPreferences, priva
             .putBoolean("nLow", s.notifyLowBattery)
             .putBoolean("nService", s.notifyService)
             .putBoolean("nPlugIn", s.notifyPlugIn)
+            .putBoolean("nPrice", s.notifyPriceAsk)
             .putInt("plugInAt", s.plugInAt)
             .putInt("plugInBelowPct", s.plugInBelowPct)
             .putString("carName", s.carName)

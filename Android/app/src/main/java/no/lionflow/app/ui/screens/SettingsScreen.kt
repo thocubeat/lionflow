@@ -279,6 +279,7 @@ fun SettingsScreen(vm: AppViewModel, ui: UiState, s: AppSettings) {
                             ToggleRow("Low battery", "Below 20 %", s.notifyLowBattery) { v -> set { it.copy(notifyLowBattery = v) } }
                             PlugInReminderRows(s) { block -> set(block); no.lionflow.app.work.PlugInCheck.schedule(ctx, replace = true) }
                         }
+                        ToggleRow("Price after a fill-up or charge", "Asks what it cost, so trip and charging costs are right", s.notifyPriceAsk) { v -> set { it.copy(notifyPriceAsk = v) } }
                         ToggleRow("Service reminders", "Before the next service is due", s.notifyService, showDivider = false) { v -> set { it.copy(notifyService = v) } }
                     }
                     Text("Checked in the background about every 30 minutes.", style = Type.tiny, color = c.muted, modifier = Modifier.padding(start = 4.dp))

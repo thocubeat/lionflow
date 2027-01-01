@@ -79,7 +79,7 @@ import no.lionflow.app.ui.theme.Type
 fun HomeScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean, expanded: Boolean) {
     if (wide) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-            Box(Modifier.weight(1f)) { ScreenColumn(wide = true, maxWidth = 460) { NoStatusCard(ui); HomeBanners(ui, s); HomeMain(vm, ui, s, wide = true) } }
+            Box(Modifier.weight(1f)) { ScreenColumn(wide = true, maxWidth = 460) { NoStatusCard(ui); HomeBanners(ui, s); PriceAskCard(ui, s); HomeMain(vm, ui, s, wide = true) } }
             Box(Modifier.weight(1f)) {
                 ScreenColumn(wide = true, maxWidth = 460) {
                     Spacer(Modifier.height(4.dp))
@@ -120,6 +120,7 @@ private fun HomePhone(vm: AppViewModel, ui: UiState, s: AppSettings) {
             NoStatusCard(ui)
             QuietCarCard(vm, ui)
             HomeBanners(ui, s)
+            PriceAskCard(ui, s)
             for (id in homeRows(ui, s)) {
                 when (id) {
                     "warnings" -> WarningsCard(ui)

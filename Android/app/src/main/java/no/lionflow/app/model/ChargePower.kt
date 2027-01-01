@@ -194,6 +194,7 @@ object ChargePower {
     fun record(raw: VehicleStatus): VehicleStatus {
         val st = applyPendingPrograms(fixRange(fixRoof(fixCapacity(raw))))
         try { ChargeLog.observe(st) } catch (_: Exception) { }
+        try { FuelLog.observe(st) } catch (_: Exception) { }
         try { CarTrips.observe(st) } catch (_: Exception) { }
         val p = prefs ?: return st
         remember(p, st, raw.batteryPct)

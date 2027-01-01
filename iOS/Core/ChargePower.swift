@@ -218,6 +218,7 @@ enum ChargePower {
         defer { lock.unlock() }
         let st = applyPendingPrograms(fixRange(fixRoof(fixCapacity(raw))))
         ChargeLog.observe(st)
+        FuelLog.observe(st)
         CarTrips.observe(st)
         guard let p = prefs else { return st }
         remember(p, st, carLevel: raw.batteryPct)

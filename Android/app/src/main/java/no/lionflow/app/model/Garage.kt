@@ -53,7 +53,7 @@ object Garage {
         app.api.selectedVin = e.vehicle.vin
         s.pendingPrograms = ""
         s.update { it.copy(carName = s.nameFor(e.vehicle.vin, e.brand) ?: ("My " + e.brand.display)) }
-        ChargeLog.setVin(e.vehicle.vin)
+        ChargeLog.setVin(e.vehicle.vin); FuelLog.setVin(e.vehicle.vin)
         ChargePower.setVin(e.vehicle.vin)
         no.lionflow.app.widget.WidgetData.clear(app)
     }
