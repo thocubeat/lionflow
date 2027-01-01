@@ -427,6 +427,8 @@ struct TripChoices: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
         }
+        // The row ends where the page does: on an iPhone Duo it would go on under the clock beside the page.
+        .clipped()
         .sheet(isPresented: $pickTime) {
             DepartSheet(current: dep, onSet: { p.setDepart($0); pickTime = false }, onClose: { pickTime = false })
         }

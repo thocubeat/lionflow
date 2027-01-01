@@ -51,10 +51,23 @@ final class TourTests: XCTestCase {
         demo("Home")
         see("Demo car")
         // On a phone the top of Home is the place for the owner's photo: a little further down there is more to see.
-        if app.frame.width < 600 { nudge(-0.34); Thread.sleep(forTimeInterval: 1.0) }
+        // It stops with the battery's card whole at the top (an iPhone Duo has its clock beside the page, not above it).
+        let phone = app.frame.width < 600
+        if phone {
+            let labels = app.staticTexts.matching(NSPredicate(format: "label == %@", "Battery")).allElementsBoundByIndex
+            let top = try XCTUnwrap(labels.map { $0.frame.minY }.min(), "Home has no battery")
+            let up = top - (app.frame.height < 700 ? 58 : 132)
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.7))
+            // The first few points of a drag only tell the page that it is one.
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -(up + 10))), withVelocity: .slow, thenHoldForDuration: 0.4)
+            Thread.sleep(forTimeInterval: 1.0)
+        }
         keep("1-home")
-        demo("Charging")
-        keep("2-battery")
+        // On an iPad so much of this page fits that the small print with a car app's name is on it as well: left out.
+        if phone {
+            demo("Charging")
+            keep("2-battery")
+        }
         demo("Map")
         let pill = buttons("Plan a trip").firstMatch
         XCTAssertTrue(pill.waitForExistence(timeout: 10), "no \"Plan a trip\" on the map")
