@@ -176,6 +176,12 @@ object FuelPrices {
         return out.sortedByDescending { it.at }
     }
 
+    /**
+     * Whether LionFlow asks for prices at all: only for cars with a tank (petrol, diesel, mild and plug-in hybrids).
+     * A fully electric car (or one not read yet) sees no price questions, on Home or as a notification, as before.
+     */
+    fun asks(energyType: String?): Boolean = energyType == "Fuel" || energyType == "Hybrid"
+
     /** The newest fill-up still to ask about: no price yet, not put away, from the last few days. */
     fun toAsk(fills: List<FuelFill>, now: Long): FuelFill? =
         fills.filter { !it.asked && it.price == null && now - it.at in 0..ASK_MS }.maxByOrNull { it.at }

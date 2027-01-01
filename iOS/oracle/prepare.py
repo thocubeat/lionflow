@@ -15,7 +15,7 @@ def between(text, start, end, rel):
     return text[a:b]
 
 # Plain Kotlin: as it is.
-for rel in ['model/VehicleStatus.kt', 'model/FuelStats.kt', 'model/HybridSplit.kt', 'model/Brand.kt', 'data/HomeLayout.kt', 'model/TripImport.kt']:
+for rel in ['model/VehicleStatus.kt', 'model/FuelStats.kt', 'model/HybridSplit.kt', 'model/Brand.kt', 'data/HomeLayout.kt', 'model/TripImport.kt', 'model/FuelEconomy.kt']:
     write(os.path.basename(rel), read(rel))
 
 # The small JSON helpers at the end of Http.kt.
@@ -82,12 +82,20 @@ write('Vehicle.kt', 'package no.lionflow.app.api\nimport no.lionflow.app.model.V
 
 # Charging places and sessions (the data, and the two functions that need no phone), from ChargeLog.kt.
 log = read('model/ChargeLog.kt')
-models = between(log, '/** A place where you charge', '/**\n * Charging log.', 'ChargeLog.kt')
+models = between(log, '/** One report during a charging session', '/**\n * Charging log.', 'ChargeLog.kt')
 match = swap(between(log, '    fun match(s: ChargeSession, cfg: PlacesConfig = _places.value): PlaceMatch {', '    /** Sets where a session was and its price by hand', 'ChargeLog.kt'),
              'cfg: PlacesConfig = _places.value', 'cfg: PlacesConfig')
 distance = between(log, '    fun distanceM(', None, 'ChargeLog.kt')
-write('ChargeModels.kt', 'package no.lionflow.app.model\nimport org.json.JSONObject\nimport kotlin.math.asin\nimport kotlin.math.cos\nimport kotlin.math.sin\nimport kotlin.math.sqrt\n'
-      + models + 'object ChargeLog {\n' + match + distance)
+# A session's charging curve, as it is kept with it.
+points = between(log, "    /** A session's curve as kept with it", '    private fun finish(', 'ChargeLog.kt')
+write('ChargeModels.kt', 'package no.lionflow.app.model\nimport org.json.JSONArray\nimport org.json.JSONObject\nimport kotlin.math.asin\nimport kotlin.math.cos\nimport kotlin.math.sin\nimport kotlin.math.sqrt\n'
+      + models + 'object ChargeLog {\n' + match + points + distance)
+
+# Fill-ups and their prices (the data and the pricing, not the phone's storage), from FuelLog.kt: the sample car uses them.
+fuel = read('model/FuelLog.kt')
+fuel = between(fuel, '/**\n * One fill-up:', '/** The fill-ups of each car, kept on the phone', 'FuelLog.kt')
+assert 'Context' not in fuel and 'StateFlow' not in fuel, 'FuelLog.kt changed: the pricing uses the phone'
+write('FuelLog.kt', 'package no.lionflow.app.model\nimport org.json.JSONArray\nimport org.json.JSONObject\n' + fuel)
 
 # The sample car, without the phone's storage and with the settable clock.
 demo = read('demo/Demo.kt')

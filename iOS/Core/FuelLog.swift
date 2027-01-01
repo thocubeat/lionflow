@@ -191,6 +191,10 @@ enum FuelPrices {
         return stableSorted(out) { $0.at > $1.at }
     }
 
+    /// Whether LionFlow asks for prices at all: only for cars with a tank (petrol, diesel, mild and plug-in hybrids).
+    /// A fully electric car (or one not read yet) sees no price questions, on Home or as a notification, as before.
+    static func asks(_ energyType: String?) -> Bool { energyType == "Fuel" || energyType == "Hybrid" }
+
     /** The newest fill-up still to ask about: no price yet, not put away, from the last few days. */
     static func toAsk(_ fills: [FuelFill], _ now: Int64) -> FuelFill? {
         fills.filter { !$0.asked && $0.price == nil && now - $0.at >= 0 && now - $0.at <= askMs }.max { $0.at < $1.at }

@@ -84,6 +84,7 @@ private val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 /** On the home screen: a fill-up or a charge just seen, and what it cost. The fill-up comes first when there are both. */
 @Composable
 fun PriceAskCard(ui: UiState, s: AppSettings) {
+    if (!FuelPrices.asks(ui.status?.energyType)) return
     val fills by FuelLog.fills.collectAsState()
     val sessions by ChargeLog.sessions.collectAsState()
     val now = ui.now.takeIf { it > 0 } ?: System.currentTimeMillis()

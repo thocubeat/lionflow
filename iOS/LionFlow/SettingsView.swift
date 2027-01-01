@@ -496,8 +496,10 @@ struct SettingsView: View {
                 CarNotifier.ask(); model.update { $0.notifyLowBattery = v }
             }
             PlugInReminderRows()
-            ToggleRow(title: "Price after a fill-up or charge", subtitle: "Asks what it cost, so trip and charging costs are right", on: s.notifyPriceAsk) { v in
-                CarNotifier.ask(); model.update { $0.notifyPriceAsk = v }
+            if FuelPrices.asks(model.ui.status?.energyType) {
+                ToggleRow(title: "Price after a fill-up or charge", subtitle: "Asks what it cost, so trip and charging costs are right", on: s.notifyPriceAsk) { v in
+                    CarNotifier.ask(); model.update { $0.notifyPriceAsk = v }
+                }
             }
             ToggleRow(title: "Service reminders", subtitle: "Before the next service is due", on: s.notifyService, showDivider: false) { v in
                 CarNotifier.ask(); model.update { $0.notifyService = v }

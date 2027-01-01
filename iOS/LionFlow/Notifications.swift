@@ -89,7 +89,7 @@ final class CarNotifier {
         }
 
         // A fill-up or a charge whose price LionFlow would like to know: once for each (the home screen asks too).
-        if s.notifyPriceAsk {
+        if s.notifyPriceAsk, FuelPrices.asks(st.energyType) {
             if let f = FuelPrices.toAsk(FuelLog.fills, now), model.settings.raw("priceAskFill") != String(f.id) {
                 model.settings.setRaw("priceAskFill", String(f.id))
                 post("lf.priceFill", "Fill-up spotted", tr("Add what it cost in LionFlow."))

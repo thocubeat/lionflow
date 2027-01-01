@@ -215,4 +215,12 @@ class FuelLogTest {
         assertEquals(42.25, bare.liters(50.0)!!, 1e-9)
         assertNull(bare.liters(null))
     }
+
+    /** Only cars with a tank are asked for prices: a fully electric car (or one not read yet) sees nothing new. */
+    @Test fun onlyCarsWithATankAreAskedForPrices() {
+        assertTrue(FuelPrices.asks("Fuel"))
+        assertTrue(FuelPrices.asks("Hybrid"))
+        assertFalse(FuelPrices.asks("Electric"))
+        assertFalse(FuelPrices.asks(null))
+    }
 }

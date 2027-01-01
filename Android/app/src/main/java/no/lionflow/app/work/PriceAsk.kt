@@ -11,8 +11,8 @@ object PriceAsk {
     private const val K_SENT = "priceAskSent"
 
     /** The notification's title when a fill-up or a charge waits for its price and wasn't notified yet, else null. */
-    fun check(app: LionFlowApp, now: Long = System.currentTimeMillis()): String? {
-        if (!app.settings.value.notifyPriceAsk) return null
+    fun check(app: LionFlowApp, energyType: String?, now: Long = System.currentTimeMillis()): String? {
+        if (!app.settings.value.notifyPriceAsk || !FuelPrices.asks(energyType)) return null
         val fill = FuelPrices.toAsk(FuelLog.fills.value, now)
         val charge = ChargeLog.toAsk(ChargeLog.sessions.value, now)
         val (key, title) = when {

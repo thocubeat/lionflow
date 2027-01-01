@@ -107,7 +107,7 @@ class StatusWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             PlugInCheck.check(app, st)?.let { notify(PlugInCheck.NOTIFY_ID, "Plug in the car", it) }
             if (s.notifyPlugIn) PlugInCheck.schedule(app, replace = false)
             // A fill-up or a charge just seen: ask what it cost.
-            PriceAsk.check(app)?.let { notify(PriceAsk.NOTIFY_ID, it, "Add what it cost in LionFlow.") }
+            PriceAsk.check(app, st.energyType)?.let { notify(PriceAsk.NOTIFY_ID, it, "Add what it cost in LionFlow.") }
             if (!anyOn) return Result.success()
             val prev = JSONObject(app.settings.notifySnapshot)
             val now = System.currentTimeMillis()

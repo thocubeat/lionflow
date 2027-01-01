@@ -260,4 +260,12 @@ final class FuelLogTests: XCTestCase {
         XCTAssertNil(FuelLog.fills.first?.price)
         XCTAssertEqual(FuelLog.fills.count, 1)
     }
+
+    /// Only cars with a tank are asked for prices: a fully electric car (or one not read yet) sees nothing new.
+    func testOnlyCarsWithATankAreAskedForPrices() {
+        XCTAssertTrue(FuelPrices.asks("Fuel"))
+        XCTAssertTrue(FuelPrices.asks("Hybrid"))
+        XCTAssertFalse(FuelPrices.asks("Electric"))
+        XCTAssertFalse(FuelPrices.asks(nil))
+    }
 }

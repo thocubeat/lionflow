@@ -33,7 +33,9 @@ struct PriceAskCard: View {
     var body: some View {
         let _ = model.dataVersion
         let now = nowMillis()
-        if let f = FuelPrices.toAsk(FuelLog.fills, now) {
+        if !FuelPrices.asks(model.ui.status?.energyType) {
+            EmptyView()
+        } else if let f = FuelPrices.toAsk(FuelLog.fills, now) {
             FuelAsk(fill: f).id("fill\(f.id)")
         } else if let s = ChargeLog.toAsk(ChargeLog.sessions, now) {
             ChargeAsk(sess: s).id("charge\(s.id)")
