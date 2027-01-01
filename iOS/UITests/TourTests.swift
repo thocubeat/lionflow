@@ -45,6 +45,51 @@ final class TourTests: XCTestCase {
         alive("the garage door")
     }
 
+    /// The App Store's pictures: a few filled pages, each under a name of its own. Only when the workflow asks for them.
+    func test20StorePictures() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["STORE_SHOTS"] == "1", "only for the App Store's pictures")
+        demo("Home")
+        see("Demo car")
+        // On a phone the top of Home is the place for the owner's photo: a little further down there is more to see.
+        if app.frame.width < 600 { nudge(-0.34); Thread.sleep(forTimeInterval: 1.0) }
+        keep("1-home")
+        demo("Charging")
+        keep("2-battery")
+        demo("Map")
+        let pill = buttons("Plan a trip").firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 10), "no \"Plan a trip\" on the map")
+        pill.tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 6), "no box for the destination")
+        field.tap()
+        field.typeText("Amsterdam")
+        let hit = buttons("Amsterdam").firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 20), "Amsterdam was not found")
+        Thread.sleep(forTimeInterval: 2.0)
+        if hit.exists { hit.tap() }
+        let planned = texts("Arrive").firstMatch.waitForExistence(timeout: 75)
+        XCTAssertTrue(planned, "no plan for the trip")
+        Thread.sleep(forTimeInterval: 8.0)
+        keep("3-trip-planner")
+        demo("Trips")
+        keep("4-history")
+        demo("Reports")
+        see("Driving overview", seconds: 15)
+        Thread.sleep(forTimeInterval: 6.0)
+        keep("5-reports")
+        demo("Climate")
+        keep("6-climate")
+        alive("the App Store's pictures")
+    }
+
+    /** A picture under exactly this name, in the folder the workflow asked for. */
+    private func keep(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        guard let folder = ProcessInfo.processInfo.environment["TOUR_OUT"], !folder.isEmpty else { return }
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try? shot.pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
+    }
+
     /** Settings, on one of the pages its menu opens. */
     private func settings(_ page: String) {
         demo("Settings")

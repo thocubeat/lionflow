@@ -13,7 +13,7 @@ on:
         type: string
         default: ""
       store_shots:
-        description: "Pictures for the App Store: a few screens on the largest iPhone and iPad, full size (branch appstore-shots)"
+        description: "Only the pictures for the App Store: every size it takes, one folder each (branch appstore-shots)"
         type: boolean
         default: false
       check_key:
@@ -85,7 +85,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/asc"
 
   build:
-    if: ${{ github.event.inputs.check_key != 'true' }}
+    if: ${{ github.event.inputs.check_key != 'true' && github.event.inputs.store_shots != 'true' }}
     runs-on: macos-26
     timeout-minutes: 45
     defaults:
@@ -444,7 +444,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/asc" "$HOME/.appstoreconnect"
 
   tour:
-    if: ${{ github.event.inputs.check_key != 'true' }}
+    if: ${{ github.event.inputs.check_key != 'true' && github.event.inputs.store_shots != 'true' }}
     runs-on: macos-26
     timeout-minutes: 95
     defaults:
@@ -460,23 +460,12 @@ jobs:
 
       - name: Build the app and the walk-through
         id: tourbuild
-        env:
-          STORE: ${{ github.event.inputs.store_shots }}
         run: |
           device="$(xcrun simctl list devices available | grep -E "^[[:space:]]+iPhone" | grep -v -E "mini| SE " | tail -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
-          # The App Store's pictures: the largest iPhone (6.9") and the largest iPad (13").
-          if [ "$STORE" = "true" ]; then
-            big="$(xcrun simctl list devices available | grep -E "^[[:space:]]+iPhone [0-9]+ Pro Max" | tail -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
-            [ -n "$big" ] && device="$big"
-          fi
           echo "simulator: $(xcrun simctl list devices available | grep "$device" | sed -E 's/^[[:space:]]+//')"
           echo "TOUR_DEVICE=$device" >> "$GITHUB_ENV"
           xcrun simctl boot "$device" > /dev/null 2>&1 || true
           pad="$(xcrun simctl list devices available | grep -E "^[[:space:]]+iPad" | grep -v "mini" | tail -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
-          if [ "$STORE" = "true" ]; then
-            big="$(xcrun simctl list devices available | grep -E "^[[:space:]]+iPad Pro 13" | tail -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
-            [ -n "$big" ] && pad="$big"
-          fi
           echo "and: $(xcrun simctl list devices available | grep "$pad" | sed -E 's/^[[:space:]]+//')"
           echo "TOUR_PAD=$pad" >> "$GITHUB_ENV"
           set -o pipefail
@@ -488,7 +477,6 @@ jobs:
       - name: Walk through the app
         env:
           ONLY: ${{ github.event.inputs.only }}
-          STORE: ${{ github.event.inputs.store_shots }}
         run: |
           perl -e 'alarm shift; exec @ARGV' 600 xcrun simctl bootstatus "$TOUR_DEVICE" > /dev/null 2>&1 || echo "the simulator took long to start"
           # The map may ask where the phone is: answered in advance, so the question doesn't stand in the way.
@@ -510,7 +498,6 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
             -retry-tests-on-failure -test-iterations 2 \
             ${ONLY:+-only-testing:LionFlowTour/TourTests/$ONLY} \
-            ${STORE:+$( [ "$STORE" = true ] && echo "-only-testing:LionFlowTour/TourTests/test01EveryTabOfTheElectricCar -only-testing:LionFlowTour/TourTests/test13TheTripPlanner -only-testing:LionFlowTour/TourTests/test14Reports" )} \
             -skip-testing:LionFlowTour/TourTests/test11ThePullCircle > tour.log 2>&1
           status=$?
           grep -E "Test Case .*(passed|failed)|error:|XCTAssert|Executed [0-9]+ tests|\*\* TEST|LionFlow tour: " tour.log | cut -c1-500 | head -150
@@ -525,7 +512,7 @@ jobs:
       # A picture of the small circle that comes down while a page is pulled. It has to be taken while a finger is
       # held down, which the test does from the side: good to have, but never a reason for this job to fail.
       - name: A picture of the pull circle
-        if: ${{ !cancelled() && steps.tourbuild.outcome == 'success' && github.event.inputs.store_shots != 'true' }}
+        if: ${{ !cancelled() && steps.tourbuild.outcome == 'success' }}
         continue-on-error: true
         run: |
           TEST_RUNNER_TOUR_OUT="$PWD/tour" perl -e 'alarm shift; exec @ARGV' 420 xcodebuild test-without-building -project LionFlow.xcodeproj -scheme LionFlowTour \
@@ -540,7 +527,6 @@ jobs:
         if: ${{ !cancelled() && steps.tourbuild.outcome == 'success' }}
         env:
           ONLY: ${{ github.event.inputs.only }}
-          STORE: ${{ github.event.inputs.store_shots }}
         run: |
           # One simulator at a time: two make the machine too slow for a test that waits for things to appear.
           xcrun simctl shutdown "$TOUR_DEVICE" > /dev/null 2>&1 || true
@@ -560,7 +546,6 @@ jobs:
           t=-only-testing:LionFlowTour/TourTests
           tests="$t/test01EveryTabOfTheElectricCar $t/test03CommandsChangeTheSampleCar $t/test04SheetsAndEditorsOpen $t/test08NothingShowsThroughTheClock $t/test09PullingHomeDownReadsTheCarAgain $t/test12UpdateAndSignatureNotes $t/test13TheTripPlanner $t/test14Reports"
           if [ -n "$ONLY" ]; then tests="$t/$ONLY"; fi
-          if [ "$STORE" = "true" ]; then tests="$t/test01EveryTabOfTheElectricCar $t/test13TheTripPlanner $t/test14Reports"; fi
           set +e
           # A test that fails is run once more: a simulator on a busy machine sometimes doesn't start the app in time.
           # A real fault fails both times.
@@ -580,12 +565,10 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-          STORE: ${{ github.event.inputs.store_shots }}
         run: |
           [ -d tour ] && [ -n "$(ls tour 2>/dev/null)" ] || { echo "no pictures"; exit 0; }
           branch=ios-previews-tour
-          # The App Store's pictures keep their full size, on a branch of their own.
-          if [ "$STORE" = "true" ]; then branch=appstore-shots; else for f in tour/*.png; do sips -Z 1400 "$f" > /dev/null 2>&1; done; fi
+          for f in tour/*.png; do sips -Z 1400 "$f" > /dev/null 2>&1; done
           work="$RUNNER_TEMP/tour"
           rm -rf "$work" && mkdir -p "$work" && cp tour/*.png "$work/"
           grep -E "Test Case .*(passed|failed)|: error: |Executed [0-9]+ tests" tour.log | cut -c1-500 > "$work/result.txt" 2>/dev/null || true
@@ -599,3 +582,127 @@ jobs:
           git add -A
           git commit -q -m "A walk through the app at ${GITHUB_SHA}"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+
+  # The App Store's pictures, on a simulator of every size it asks for. Nothing else is built or published then.
+  store-pictures:
+    if: ${{ github.event.inputs.store_shots == 'true' }}
+    # The iPhone Duo's simulator comes with Xcode 27.
+    runs-on: xcode-27
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { folder: "1-iPhone-medium", device: "iPhone [0-9]+ Pro", kind: phone }
+          - { folder: "2-iPhone-large", device: "iPhone [0-9]+ Pro Max", kind: phone }
+          - { folder: "3-iPhone-Duo", device: "iPhone Duo", kind: phone }
+          - { folder: "4-iPad-13", device: "iPad Pro 13-inch.*", kind: phone }
+          - { folder: "5-Apple-Watch", device: "Apple Watch Series [0-9]+ \\(46mm\\)", kind: watch }
+    defaults:
+      run:
+        working-directory: iOS
+    env:
+      FOLDER: ${{ matrix.folder }}
+      DEVICE: ${{ matrix.device }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the simulator
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -e beta -e rc -e candidate | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; fi
+          xcodebuild -version
+          python3 ../.github/scripts/store-device.py "$DEVICE" >> "$GITHUB_ENV"
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project LionFlow.xcodeproj -scheme LionFlowTour -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-tour ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            2>&1 | tee tour-build.log | grep -E "error:|\*\* TEST BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "TEST BUILD SUCCEEDED" tour-build.log || { grep -E -A 30 "error" tour-build.log | head -120; exit 1; }
+
+      - name: Start the simulator
+        run: |
+          xcrun simctl boot "$SIM" || true
+          perl -e 'alarm shift; exec @ARGV' 900 xcrun simctl bootstatus "$SIM" || echo "the simulator took long to start"
+          xcrun simctl io "$SIM" enumerate 2>/dev/null | grep -iE "screen|port|size|width|height|display" | head -40 || true
+          mkdir -p "pictures/$FOLDER"
+
+      - name: The pictures on the watch
+        if: ${{ matrix.kind == 'watch' }}
+        run: |
+          app="$(find build-tour/Build/Products -name LionFlowWatch.app -path '*watchsimulator*' -maxdepth 3 | head -1)"
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun simctl install "$SIM" "$app"
+          shot() {
+            local name="$1"; shift
+            xcrun simctl terminate "$SIM" no.lionflow.app.watchkitapp > /dev/null 2>&1; sleep 2
+            perl -e 'alarm shift; exec @ARGV' 120 xcrun simctl launch "$SIM" no.lionflow.app.watchkitapp "$@" > /dev/null || sleep 20
+            sleep 12
+            xcrun simctl io "$SIM" screenshot "pictures/$FOLDER/$name.png"
+          }
+          set +e
+          shot warm-up -preview -onecar
+          rm -f "pictures/$FOLDER/warm-up.png"
+          shot 1-electric -preview -onecar
+          shot 2-fuel -preview -fuel -onecar
+          ls "pictures/$FOLDER"
+
+      - name: The pictures
+        if: ${{ matrix.kind == 'phone' }}
+        run: |
+          xcrun simctl install "$SIM" build-tour/Build/Products/Debug-iphonesimulator/LionFlow.app
+          xcrun simctl privacy "$SIM" grant location no.lionflow.app || true
+          xcrun simctl status_bar "$SIM" override --time "9:41" --batteryState discharging --batteryLevel 100 --wifiBars 3 --cellularMode active --cellularBars 4 || true
+          for try in 1 2 3 4; do
+            perl -e 'alarm shift; exec @ARGV' 90 xcrun simctl launch "$SIM" no.lionflow.app -signedout > /dev/null 2>&1 && break
+            echo "the app did not start yet (try $try)"; sleep 15
+          done
+          sleep 5; xcrun simctl terminate "$SIM" no.lionflow.app > /dev/null 2>&1 || true
+          set +e
+          TEST_RUNNER_STORE_SHOTS=1 TEST_RUNNER_TOUR_OUT="$PWD/pictures/$FOLDER" perl -e 'alarm shift; exec @ARGV' 1800 \
+            xcodebuild test-without-building -project LionFlow.xcodeproj -scheme LionFlowTour \
+            -destination "platform=iOS Simulator,id=$SIM" -destination-timeout 180 -derivedDataPath build-tour \
+            -retry-tests-on-failure -test-iterations 3 \
+            -only-testing:LionFlowTour/TourTests/test20StorePictures > store.log 2>&1
+          status=$?
+          grep -E "Test Case .*(passed|failed|skipped)|error:|Executed [0-9]+ tests|\*\* TEST" store.log | cut -c1-400 | head -40
+          ls "pictures/$FOLDER"
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-${{ matrix.folder }}
+          path: iOS/pictures
+          if-no-files-found: ignore
+
+  # All of them together, sorted by the tab in App Store Connect they belong to.
+  store-folders:
+    needs: store-pictures
+    if: ${{ always() && github.event.inputs.store_shots == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: store-*
+          merge-multiple: true
+          path: pictures
+      - name: Check the sizes and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install -q pillow
+          python3 .github/scripts/store-check.py pictures | tee result.txt
+          mv result.txt pictures/
+          echo "The App Store's pictures at commit ${GITHUB_SHA} (${GITHUB_REF_NAME}), made by the iOS workflow." > pictures/README.md
+          cd pictures
+          git init -q -b appstore-shots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "The App Store's pictures at ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" appstore-shots
