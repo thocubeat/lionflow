@@ -1,0 +1,30 @@
+Test Case '-[LionFlowTour.TourTests test01EveryTabOfTheElectricCar]' passed (280.478 seconds).
+Test Case '-[LionFlowTour.TourTests test02TheBarAtTheBottomOpensEveryTab]' passed (101.356 seconds).
+Test Case '-[LionFlowTour.TourTests test03CommandsChangeTheSampleCar]' passed (55.828 seconds).
+Test Case '-[LionFlowTour.TourTests test04SheetsAndEditorsOpen]' passed (390.455 seconds).
+Test Case '-[LionFlowTour.TourTests test05FuelCarAndHybrid]' passed (119.444 seconds).
+Test Case '-[LionFlowTour.TourTests test06LightColoursAndNorwegian]' passed (95.187 seconds).
+Test Case '-[LionFlowTour.TourTests test07FirstScreensAndStartingTheDemo]' passed (57.404 seconds).
+Test Case '-[LionFlowTour.TourTests test08NothingShowsThroughTheClock]' passed (170.966 seconds).
+Test Case '-[LionFlowTour.TourTests test09PullingHomeDownReadsTheCarAgain]' passed (101.171 seconds).
+Test Case '-[LionFlowTour.TourTests test10PullingAnotherTabDownReadsTheCarAgain]' passed (112.383 seconds).
+Test Case '-[LionFlowTour.TourTests test12UpdateAndSignatureNotes]' passed (43.600 seconds).
+Test Case '-[LionFlowTour.TourTests test13TheTripPlanner]' passed (213.315 seconds).
+Test Case '-[LionFlowTour.TourTests test14GarageDoorByPhone]' passed (23.222 seconds).
+Test Case '-[LionFlowTour.TourTests test14Reports]' passed (101.272 seconds).
+Test Case '-[LionFlowTour.TourTests test16CarNotCharging]' passed (51.910 seconds).
+	 Executed 16 tests, with 1 test skipped and 0 failures (0 unexpected) in 1918.186 (1918.215) seconds
+	 Executed 16 tests, with 1 test skipped and 0 failures (0 unexpected) in 1918.186 (1918.217) seconds
+	 Executed 16 tests, with 1 test skipped and 0 failures (0 unexpected) in 1918.186 (1918.221) seconds
+Test Case '-[LionFlowTour.TourTests test01EveryTabOfTheElectricCar]' passed (177.880 seconds).
+Test Case '-[LionFlowTour.TourTests test03CommandsChangeTheSampleCar]' passed (73.001 seconds).
+Test Case '-[LionFlowTour.TourTests test04SheetsAndEditorsOpen]' passed (585.862 seconds).
+Test Case '-[LionFlowTour.TourTests test08NothingShowsThroughTheClock]' passed (164.981 seconds).
+Test Case '-[LionFlowTour.TourTests test09PullingHomeDownReadsTheCarAgain]' passed (107.146 seconds).
+Test Case '-[LionFlowTour.TourTests test12UpdateAndSignatureNotes]' passed (46.521 seconds).
+Test Case '-[LionFlowTour.TourTests test13TheTripPlanner]' passed (207.786 seconds).
+Test Case '-[LionFlowTour.TourTests test14Reports]' passed (67.619 seconds).
+	 Executed 8 tests, with 0 failures (0 unexpected) in 1430.796 (1430.810) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 1430.796 (1430.811) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 1430.796 (1430.812) seconds
+Home fits on this screen without scrolling: nothing can pass behind the clock there
