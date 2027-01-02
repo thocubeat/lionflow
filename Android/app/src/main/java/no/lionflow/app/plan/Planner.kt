@@ -550,6 +550,8 @@ class Planner(
         val su = t.setup ?: return
         val full = su.optJSONObject("full")
         val dest = su.optJSONObject("to") ?: return
+        // Away from the search at once, to the map and the trip, also when the route has to be found first.
+        clearSearch(); field = -1
         if (full == null) {   // saved to be planned again: from where the car is now (unless another start was chosen), with its charge now
             from = su.optJSONObject("from")?.let { pf(it) }; to = pf(dest)
             startPct = null; departAt = null; savedDepart = null
@@ -586,8 +588,9 @@ class Planner(
             corridorFor = r; corridorRaw = emptyList(); corridorFull = false
             viaRawKey = planVias.joinToString("|") { "${it.lat},${it.lon}" }; viaRaw = emptyList()
             alts = listOf(AltRoute(r, pl, null)); altIndex = 0; userPicked = true; autoPicked = true
-            error = null; busy = null; field = -1
+            error = null; busy = null
         } catch (e: Exception) {
+            to = pf(dest)
             error = "Couldn't open the saved trip"
         }
     }

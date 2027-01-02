@@ -680,6 +680,26 @@ final class TourTests: XCTestCase {
         nudge(-0.3)
         snap("plan-result-lower")
         alive("planning a trip")
+        // Saved to be planned again, the trip opens on the map when it is tapped in the search.
+        let save = buttons("Save trip").firstMatch
+        for _ in 0..<5 where !(save.exists && save.isHittable) { nudge(-0.3) }
+        if save.exists && save.isHittable {
+            save.tap()
+            let again = buttons("Plan again when opened").firstMatch
+            if again.waitForExistence(timeout: 5) {
+                again.tap()
+                Thread.sleep(forTimeInterval: 1.0)
+                demo("Map")
+                buttons("Plan a trip").firstMatch.tap()
+                let heading = app.staticTexts["Saved trips"].firstMatch
+                XCTAssertTrue(heading.waitForExistence(timeout: 6), "the saved trip is not in the search")
+                snap("plan-search-saved")
+                heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 60, dy: 110)).tap()
+                Thread.sleep(forTimeInterval: 3.0)
+                snap("plan-saved-opened")
+                XCTAssertFalse(app.textFields.firstMatch.exists, "the search stays open over a saved trip")
+            }
+        }
         // Closed again: the place is among the latest ones on the map, and in the search.
         demo("Map")
         snap("map-latest")

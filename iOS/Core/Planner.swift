@@ -592,6 +592,8 @@ final class Planner: ObservableObject {
     func openTrip(_ t: SavedTrip) {
         let su = t.setup
         guard let dest = su.optJSONObject("to") else { return }
+        // Away from the search at once, to the map and the trip, also when the route has to be found first.
+        clearSearch(); field = -1
         func places(_ a: JSONArray?) -> [Place] { (a?.objects() ?? []).map { PlanStore.place($0) } }
         func ints(_ a: JSONArray?) -> [Int] { a.map { arr in (0..<arr.length()).map { arr.optInt($0) } } ?? [] }
         guard let full = su.optJSONObject("full") else {
@@ -607,6 +609,7 @@ final class Planner: ObservableObject {
             return
         }
         guard let rj = full.optJSONObject("route"), let pj = full.optJSONObject("plan"), let r = PlanStore.route(rj), let pl = PlanStore.plan(pj) else {
+            to = PlanStore.place(dest)
             error = "Couldn't open the saved trip"
             return
         }
@@ -645,7 +648,7 @@ final class Planner: ObservableObject {
         corridorFor = r; corridorRaw = []; corridorFull = false
         viaRawKey = planVias.map { "\($0.lat),\($0.lon)" }.joined(separator: "|"); viaRaw = []
         alts = [AltRoute(route: r, plan: pl, raw: nil)]; altIndex = 0; userPicked = true; autoPicked = true
-        error = nil; busy = nil; field = -1
+        error = nil; busy = nil
     }
 
     /** Minutes spent at the far end of a round trip (not part of the trip's total time). */
