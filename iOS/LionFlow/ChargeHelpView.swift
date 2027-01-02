@@ -59,6 +59,8 @@ struct ChargeHelpSheet: View {
     let why: ChargeHelp.Why?
     /** Closes the sheet and shows the fast chargers on the map. */
     let onMap: () -> Void
+    /** Closes the sheet and starts charging, after the same confirmation as on the Battery page. */
+    let onCharge: () -> Void
     let onClose: () -> Void
 
     /** The nearest fast charger, by road roughly a third further than in a straight line. */
@@ -156,7 +158,7 @@ struct ChargeHelpSheet: View {
     private func buttons(_ ui: UiState, _ st: VehicleStatus?) -> some View {
         VStack(spacing: 10) {
             if model.remoteReady && st?.plugged == true && st?.isCharging != true && ui.commandInProgress == nil {
-                PrimaryButton("Charge now", icon: LfIcons.bolt) { onClose(); model.charging(true) }
+                PrimaryButton("Charge now", icon: LfIcons.bolt) { onCharge() }
             }
             SecondaryButton("Fast chargers on the map") { onMap() }
             SecondaryButton("Share a report for the workshop") { platform.share([model.chargeReport()]) }

@@ -22,6 +22,8 @@ struct ChargingView: View {
     /** "Car not charging?" is open, and whether the map with the fast chargers comes after it. */
     @State private var help = false
     @State private var toMap = false
+    /** "Charge now" was tapped there: the question comes when the sheet is gone, as it shows behind a sheet. */
+    @State private var toCharge = false
     let wide: Bool
 
     var body: some View {
@@ -61,8 +63,12 @@ struct ChargingView: View {
                 ChargeLogSection()
             }
         }
-        .sheet(isPresented: $help, onDismiss: { if toMap { toMap = false; model.showFastChargers() } }) {
-            ChargeHelpSheet(why: model.notCharging(model.ui.status), onMap: { toMap = true; help = false }, onClose: { help = false })
+        .sheet(isPresented: $help, onDismiss: {
+            if toMap { toMap = false; model.showFastChargers() }
+            if toCharge { toCharge = false; confirm("Start charging now") { model.charging(true) } }
+        }) {
+            ChargeHelpSheet(why: model.notCharging(model.ui.status), onMap: { toMap = true; help = false },
+                            onCharge: { toCharge = true; help = false }, onClose: { help = false })
         }
     }
 

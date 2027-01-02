@@ -30,6 +30,7 @@ import no.lionflow.app.model.ChargePower
 import no.lionflow.app.model.VehicleStatus
 import no.lionflow.app.plan.Geo
 import no.lionflow.app.ui.AppViewModel
+import no.lionflow.app.ui.LocalConfirm
 import no.lionflow.app.ui.UiState
 import no.lionflow.app.ui.components.LfIcon
 import no.lionflow.app.ui.components.LfIcons
@@ -87,6 +88,7 @@ fun NotChargingCard(vm: AppViewModel, ui: UiState, s: AppSettings, st: VehicleSt
 @Composable
 fun ChargeHelpSheet(vm: AppViewModel, ui: UiState, s: AppSettings, why: ChargeHelp.Why?, onClose: () -> Unit) {
     val c = LocalLf.current
+    val confirm = LocalConfirm.current
     val ctx = LocalContext.current
     val st = ui.status
     val sessions by no.lionflow.app.model.ChargeLog.sessions.collectAsState()
@@ -120,7 +122,7 @@ fun ChargeHelpSheet(vm: AppViewModel, ui: UiState, s: AppSettings, why: ChargeHe
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (vm.remoteReady && st?.plugged == true && !st.isCharging && ui.commandInProgress == null) PrimaryButton("Charge now", Modifier.fillMaxWidth(), icon = LfIcons.Bolt) { onClose(); vm.charging(true) }
+                if (vm.remoteReady && st?.plugged == true && !st.isCharging && ui.commandInProgress == null) PrimaryButton("Charge now", Modifier.fillMaxWidth(), icon = LfIcons.Bolt) { onClose(); confirm("Start charging now") { vm.charging(true) } }
                 SecondaryButton("Fast chargers on the map", Modifier.fillMaxWidth()) { onClose(); vm.showFastChargers() }
                 SecondaryButton("Share a report for the workshop", Modifier.fillMaxWidth()) {
                     try {
