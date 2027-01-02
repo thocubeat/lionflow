@@ -21,18 +21,12 @@ struct ReelItem: Identifiable {
 struct Reel: View {
     @Environment(\.lf) private var c
     let rows: [ReelItem]
-    /** Which row is in the middle; between two rows while it rolls. */
-    @State private var at: CGFloat
+    /** Which row is in the middle; between two rows while it rolls. Always the first one when the page is opened. */
+    @State private var at: CGFloat = 0
 
     private static let row: CGFloat = 54
     /** The drum's radius, in rows. */
     private static let round: CGFloat = 1.42
-
-    init(rows: [ReelItem]) {
-        self.rows = rows
-        // With three or more, the drum starts on the second, so there is something above it too.
-        _at = State(initialValue: rows.count >= 3 ? 1 : 0)
-    }
 
     private var single: Bool { rows.count == 1 }
     private var high: CGFloat { single ? Reel.row + 14 : Reel.row * 2 * Reel.round }

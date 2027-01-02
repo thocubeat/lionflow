@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,8 +81,8 @@ fun <T> Reel(
     val rowH = 54.dp * density.fontScale.coerceIn(1f, 1.7f)
     // As tall as the rows are laid out: in whole pixels.
     val rowPx = with(density) { rowH.roundToPx().toFloat() }
-    // With three or more, the drum starts on the second, so there is something above it too.
-    val state = rememberLazyListState(if (items.size >= 3) 1 else 0)
+    // Always on the first one when the page is opened: where the drum was rolled to last time is not kept.
+    val state = remember { LazyListState() }
     val middle by remember(rowPx) { derivedStateOf { state.firstVisibleItemIndex + (state.firstVisibleItemScrollOffset / rowPx).roundToInt() } }
     // A small tick for every row that passes.
     LaunchedEffect(state) {
