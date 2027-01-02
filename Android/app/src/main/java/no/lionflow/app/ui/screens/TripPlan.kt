@@ -965,7 +965,8 @@ private fun AboutPlan(p: Planner, plan: Plan) {
         if (open) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val lines = ArrayList<String>()
             if (p.autoPicked && p.altIndex != 0 && p.alts.size > 1) lines += "Switched to the route with the fewest charging stops and the least driving."
-            lines += if (p.model.trips > 0) "Battery use is worked out from your ${p.model.trips} longest trips (${String.format(Locale.US, "%.1f", p.model.at(90.0))} kWh/100 km at 90 km/h)."
+            lines += if (p.model.own) "Battery use is worked out from your own driving, ${p.model.trips} trips (${String.format(Locale.US, "%.1f", p.model.at(90.0))} kWh/100 km at 90 km/h)."
+                else if (p.model.trips > 0) "Battery use is worked out from your ${p.model.trips} longest trips (${String.format(Locale.US, "%.1f", p.model.at(90.0))} kWh/100 km at 90 km/h)."
                 else "Battery use is a typical figure until LionFlow has your trips."
             p.route?.let { rt ->
                 val cd = rt.conditions

@@ -272,11 +272,7 @@ final class Planner: ObservableObject {
     /** Battery use and charging speed for this car (matched to its own trips and fast charges when there are enough). */
     private func context() -> (PlanOptions, Consumption.Model) {
         let kwh = batteryKwh()
-        let samples: [Consumption.TripSample] = trips().compactMap { t in
-            guard let v = t.avgSpeedKmh, let used = t.kwh ?? t.avgKwhPer100.map({ $0 * t.distanceKm / 100 }) else { return nil }
-            return Consumption.TripSample(km: t.distanceKm, kwh: used, speedKmh: v)
-        }
-        let m = Consumption.fit(samples, kwh)
+        let m = Consumption.of(trips(), energyType: status()?.energyType, batteryKwh: kwh)
         if m != model { model = m }
         let quick = ChargeLog.sessions.filter {
             (($0.mode ?? "").lowercased().contains("quick") || ($0.avgKw ?? 0.0) >= 40.0) && $0.endPct - $0.startPct >= 8 && $0.hours * 60 >= 8 && $0.kwh > 0
@@ -298,7 +294,7 @@ final class Planner: ObservableObject {
         try Task.checkCancellation()
         let only = onlyOf(ch)
         let worked = await Task.detached(priority: .userInitiated) { () -> ([Double], Plan) in
-            let e = r.energy(m.factor)
+            let e = r.energy(m)
             return (e, TripPlanner.plan(r, e, ch, o, ed, ex, m, prefer, only: only))
         }.value
         try Task.checkCancellation()
@@ -357,8 +353,8 @@ final class Planner: ObservableObject {
         let last = r.size - 1
         if last < 3 || o.targetPct <= 55 { return nil }
         let perPct = o.batteryKwh / 100.0
-        let hi = r.energy(m.factor * 1.3)   // uses more: the battery is down to half sooner
-        let lo = r.energy(m.factor * 0.8)   // uses less: the car gets furthest before it must stop
+        let hi = r.energy(m, scale: 1.3)   // uses more: the battery is down to half sooner
+        let lo = r.energy(m, scale: 0.8)   // uses less: the car gets furthest before it must stop
         func reach(_ e: [Double], _ from: Int, _ soc: Double, _ limit: Double) -> Int {
             var i = from
             while i < last && soc - (e[i] - e[from]) / perPct >= limit { i += 1 }
@@ -427,7 +423,7 @@ final class Planner: ObservableObject {
         let ch = chargers, ed = edits, ex = excluded
         let prefer = viaPrefer()
         return await Task.detached(priority: .userInitiated) { () -> Int? in
-            let energy = r.energy(m.factor)
+            let energy = r.energy(m)
             var t = (o.targetPct / 5 + 1) * 5
             while t <= 100 {
                 var fuller = o

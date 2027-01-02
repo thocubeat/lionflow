@@ -138,6 +138,7 @@ class CarNavigationTest {
         val tile = town(); CarMap.drawnTile = { _, _, _ -> tile }
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS)
         app.settings.setRaw("carTheme", "dark"); app.settings.setRaw("navResume", ""); app.settings.setRaw("navAvoid", "")
+        Navigator.conditions = { null }
         Navigator.finder = { _, points, _, _, _, _ -> asks++; route(points) }
         ctx = TestCarContext.createCarContext(app)
     }

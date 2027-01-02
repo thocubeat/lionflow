@@ -19,16 +19,24 @@ object RealRange {
         if (energyType != "Electric") return null
         val pct = batteryPct?.takeIf { it > 0 } ?: return null
         if (usableKwh <= 0) return null
+        val average = per100(used(trips, now)) ?: return null
+        return Estimate(pct / 100.0 * usableKwh / average * 100, average)
+    }
+
+    /** What these trips used on average (kWh/100 km); null when they are too few or the figure can't be right. */
+    fun per100(used: List<Trip>): Double? {
+        val km = used.sumOf { it.distanceKm }
+        val kwh = used.sumOf { it.kwh ?: 0.0 }
+        if (km < 50 || kwh <= 0) return null
+        return (kwh / km * 100).takeIf { it in 8.0..45.0 }
+    }
+
+    /** The trips the estimate is made from (see above). */
+    fun used(trips: List<Trip>, now: Long = System.currentTimeMillis()): List<Trip> {
         val all = trips.filter { (it.kwh ?: 0.0) > 0 && it.distanceKm > 0 }
         val longer = all.filter { it.distanceKm >= SHORT_KM }
         val withEnergy = if (longer.sumOf { it.distanceKm } >= 50) longer else all
         val recent = withEnergy.filter { (it.startMillis ?: 0L) >= now - 30 * DAY }
-        val used = if (recent.sumOf { it.distanceKm } >= 50) recent else withEnergy
-        val km = used.sumOf { it.distanceKm }
-        val kwh = used.sumOf { it.kwh ?: 0.0 }
-        if (km < 50 || kwh <= 0) return null
-        val per100 = kwh / km * 100
-        if (per100 !in 8.0..45.0) return null
-        return Estimate(pct / 100.0 * usableKwh / per100 * 100, per100)
+        return if (recent.sumOf { it.distanceKm } >= 50) recent else withEnergy
     }
 }

@@ -1,5 +1,7 @@
 package no.lionflow.app.plan
 
+import no.lionflow.app.model.RealRange
+import no.lionflow.app.model.Trip
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -52,10 +54,18 @@ class RouteData(
         min.copyOfRange(from, to + 1), speed.copyOfRange(from, to + 1),
     )
 
-    /** Energy used up to each point (kWh) for a car with this consumption factor. */
-    fun energy(factor: Double): DoubleArray {
+    /** Energy used up to each point (kWh) for this car; [scale] for a car that uses more or less than expected. */
+    fun energy(m: Consumption.Model, scale: Double = 1.0): DoubleArray = energy(m.factor * scale, m.own)
+
+    /**
+     * Energy used up to each point (kWh) for a car with this consumption factor. When the factor comes from the owner's
+     * latest driving ([own]), the cold of these weeks is already in it: only what is colder or warmer on the way than
+     * where the drive starts is then added.
+     */
+    fun energy(factor: Double, own: Boolean = false): DoubleArray {
         val e = DoubleArray(size)
         val c = conditions
+        val usual = if (own && c != null) (1 until size).firstOrNull { km[it] > km[it - 1] }?.let { c.tempMul[it] } ?: 1.0 else 1.0
         // On a ferry the car is parked: no driving energy.
         val onBoat = BooleanArray(size)
         for (f in ferries) if (f.endIdx > f.idx) for (i in (f.idx + 1)..f.endIdx.coerceAtMost(size - 1)) onBoat[i] = true
@@ -63,7 +73,7 @@ class RouteData(
             if (onBoat[i]) { e[i] = e[i - 1]; continue }
             val base = (km[i] - km[i - 1]) * Consumption.shape(speed[i]) / 100.0 * factor
             // Cold (or heat) scales the use; hills and wind add or take off. A steep downhill can give energy back (regeneration).
-            val seg = if (c == null) base else base * c.tempMul[i] + c.extraKwh[i]
+            val seg = if (c == null) base else base * c.tempMul[i] / usual + c.extraKwh[i]
             e[i] = e[i - 1] + seg
         }
         return e
@@ -151,12 +161,15 @@ object Geo {
     }
 }
 
-/** How much the car uses at different speeds, tuned with the car's own longest trips. */
+/** How much the car uses at different speeds, tuned with the car's own trips. */
 object Consumption {
     data class TripSample(val km: Double, val kwh: Double, val speedKmh: Double)
 
-    /** @param factor this car against the reference curve; @param trips how many of the car's trips it is built on (0 = none) */
-    data class Model(val factor: Double, val trips: Int) {
+    /**
+     * @param factor this car against the reference curve; @param trips how many of the car's trips it is built on (0 = none)
+     * @param own built on the same trips as the range "Your driving" (see [no.lionflow.app.model.RealRange])
+     */
+    data class Model(val factor: Double, val trips: Int, val own: Boolean = false) {
         fun at(speedKmh: Double): Double = shape(speedKmh) * factor
     }
 
@@ -164,6 +177,29 @@ object Consumption {
     fun shape(speedKmh: Double): Double {
         val v = speedKmh.coerceIn(15.0, 150.0)
         return 9.0 + 0.00105 * v * v + 150.0 / v
+    }
+
+    /**
+     * The battery use to expect from this car: the owner's own driving, from the same trips as the range "Your driving",
+     * so the level shown at a stop and that range say the same. With too little of it, or for a hybrid: [fit].
+     */
+    fun of(trips: List<Trip>, energyType: String?, batteryKwh: Double, now: Long = System.currentTimeMillis()): Model {
+        if (energyType == "Electric") {
+            val used = RealRange.used(trips, now)
+            if (RealRange.per100(used) != null) {
+                val actual = used.sumOf { it.kwh ?: 0.0 }
+                val predicted = used.sumOf { t ->
+                    val v = t.avgSpeedKmh?.takeIf { it > 0 } ?: t.durationSec?.takeIf { it > 0 }?.let { t.distanceKm / (it / 3600.0) } ?: 50.0
+                    t.distanceKm * shape(v * 1.1) / 100.0
+                }
+                return Model((actual / predicted).coerceIn(0.5, 2.5), used.size, own = true)
+            }
+        }
+        return fit(trips.mapNotNull { t ->
+            val used = t.kwh ?: t.avgKwhPer100?.let { it * t.distanceKm / 100 }
+            val v = t.avgSpeedKmh
+            if (used != null && v != null) TripSample(t.distanceKm, used, v) else null
+        }, batteryKwh)
     }
 
     fun fit(samples: List<TripSample>, batteryKwh: Double): Model {

@@ -22,6 +22,8 @@ import no.lionflow.app.LionFlowApp
 import no.lionflow.app.api.Http
 import no.lionflow.app.car.CarHub
 import no.lionflow.app.model.ChargePower
+import no.lionflow.app.plan.Conditions
+import no.lionflow.app.plan.ConditionsApi
 import no.lionflow.app.plan.Consumption
 import no.lionflow.app.plan.Ferry
 import no.lionflow.app.plan.RouteData
@@ -90,6 +92,9 @@ object Navigator {
     private var tracker: NavTracker? = null
     private var speech: NavSpeech? = null
     private var routeJob: Job? = null
+    private var energyJob: Job? = null
+    /** Hills and weather along the route (tests put their own here). */
+    internal var conditions: suspend (RouteData) -> Conditions? = { ConditionsApi.load(it, System.currentTimeMillis()) }
     private var driveJob: Job? = null
     private var plan: NavGuide.Line? = null
     private var listening = false
@@ -171,7 +176,7 @@ object Navigator {
     }
 
     private fun end() {
-        routeJob?.cancel(); driveJob?.cancel(); routeJob = null; driveJob = null
+        routeJob?.cancel(); driveJob?.cancel(); energyJob?.cancel(); routeJob = null; driveJob = null; energyJob = null
         tracker = null; speech = null; coastJob?.cancel(); coastJob = null
         unlisten()
         // What is being said ("You have arrived") may be said to the end.
@@ -340,7 +345,9 @@ object Navigator {
         _state.value = now.with(phase = Phase.DRIVING, points = asked, route = r, progress = p, rerouting = false, error = null)
         push(_state.value)
         if (first) say(if ((voice?.lang ?: lang) == lang) r.startText else NavWords.of(voice?.lang ?: lang).instruction(Turn.START, "", "", 0))
-        energy(a, r)
+        // On its own: a new route must not have to wait for it.
+        energyJob?.cancel()
+        energyJob = scope.launch { energy(r, first) }
         if (testDrive) drive()
     }
 
@@ -358,24 +365,30 @@ object Navigator {
         routeJob = scope.launch { find(_pos.value ?: from, false) }
     }
 
-    /** What the drive takes from the battery along the way, so the level on arrival can be shown (electric cars). */
-    private suspend fun energy(a: LionFlowApp, r: NavRoute) {
+    /**
+     * What the drive takes from the battery along the way, so the level on arrival can be shown (electric cars). Worked
+     * out like in the trip planner: from the owner's own driving, then with the hills, the wind and the cold on the way.
+     */
+    private suspend fun energy(r: NavRoute, first: Boolean) {
         val st = CarHub.status.value ?: return
         if (st.energyType != "Electric") return
         try {
-            val trips = CarHub.trips.value.orEmpty().mapNotNull { t ->
-                val used = t.kwh ?: t.avgKwhPer100?.let { it * t.distanceKm / 100 }; val v = t.avgSpeedKmh
-                if (used != null && v != null) Consumption.TripSample(t.distanceKm, used, v) else null
-            }
-            r.kwh = withContext(Dispatchers.Default) {
+            val model = Consumption.of(CarHub.trips.value.orEmpty(), st.energyType, ChargePower.usableKwh(st))
+            val road = withContext(Dispatchers.Default) {
                 val rd = RouteData.build(r.lat, r.lon, DoubleArray(r.size - 1) { r.m[it + 1] - r.m[it] }, DoubleArray(r.size - 1) { r.sec[it + 1] - r.sec[it] }, r.totalSec)
                 val ferries = ArrayList<Ferry>()
                 r.steps.forEachIndexed { i, s ->
                     if (s.turn == Turn.FERRY) { val e = r.steps.getOrNull(i + 1)?.idx ?: s.idx; ferries += Ferry("", r.lat[s.idx], r.lon[s.idx], r.lat[e], r.lon[e], 0.0, s.idx, e) }
                 }
                 rd.ferries = ferries
-                rd.energy(Consumption.fit(trips, ChargePower.usableKwh(st)).factor)
+                rd
             }
+            r.kwh = withContext(Dispatchers.Default) { road.energy(model) }
+            push(_state.value)
+            // After a wrong turn another route may follow at once: no need to ask for each of them.
+            if (!first) delay(5_000L)
+            road.conditions = conditions(road) ?: return
+            r.kwh = withContext(Dispatchers.Default) { road.energy(model) }
             push(_state.value)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }

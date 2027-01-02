@@ -271,11 +271,7 @@ class Planner(
     /** Battery use and charging speed for this car (matched to its own trips and fast charges when there are enough). */
     private fun context(): Pair<Options, Consumption.Model> {
         val kwh = batteryKwh()
-        val m = Consumption.fit(trips().mapNotNull { t ->
-            val used = t.kwh ?: t.avgKwhPer100?.let { it * t.distanceKm / 100 }
-            val v = t.avgSpeedKmh
-            if (used != null && v != null) Consumption.TripSample(t.distanceKm, used, v) else null
-        }, kwh)
+        val m = Consumption.of(trips(), status()?.energyType, kwh)
         model = m
         val fitSamples = no.lionflow.app.model.ChargeLog.sessions.value
             .filter { (it.mode?.contains("Quick", true) == true || (it.avgKw ?: 0.0) >= 40.0) && it.endPct - it.startPct >= 8 && it.hours * 60 >= 8 && it.kwh > 0 }
@@ -295,7 +291,7 @@ class Planner(
         prefer: Set<String>, vias: List<Place>, stays: List<Int>,
     ): Pair<Plan, List<FerryInfo>> {
         ensureConditions(r)
-        val energy = withContext(Dispatchers.Default) { r.energy(m.factor) }
+        val energy = withContext(Dispatchers.Default) { r.energy(m) }
         val only = onlyOf(ch)
         val p = withContext(Dispatchers.Default) { TripPlanner.plan(r, energy, ch, o, ed, ex, m, prefer, only) }
         // A charging stop right at a via stop is the same wait: count the overlap once.
@@ -349,8 +345,8 @@ class Planner(
         val last = r.size - 1
         if (last < 3 || o.targetPct <= 55) return null
         val perPct = o.batteryKwh / 100.0
-        val hi = r.energy(m.factor * 1.3)   // uses more: the battery is down to half sooner
-        val lo = r.energy(m.factor * 0.8)   // uses less: the car gets furthest before it must stop
+        val hi = r.energy(m, 1.3)   // uses more: the battery is down to half sooner
+        val lo = r.energy(m, 0.8)   // uses less: the car gets furthest before it must stop
         fun reach(e: DoubleArray, from: Int, soc: Double, limit: Double): Int {
             var i = from
             while (i < last && soc - (e[i] - e[from]) / perPct >= limit) i++
@@ -413,7 +409,7 @@ class Planner(
         val only = onlyOf(chargers) ?: return null
         val prefer = viaPlan().second
         return withContext(Dispatchers.Default) {
-            val energy = r.energy(m.factor)
+            val energy = r.energy(m)
             ((o.targetPct / 5 + 1) * 5..100 step 5).firstOrNull { t -> !short(TripPlanner.plan(r, energy, chargers, o.copy(targetPct = t), edits, excluded, m, prefer, only)) }
         }
     }
@@ -517,7 +513,7 @@ class Planner(
      */
     fun preview(): SavedRoutes.Saved? {
         val r = route ?: return null; val p = plan ?: return null
-        return SavedRoutes.build(tripName(), r, r.energy(model.factor), p, batteryKwh(), null)
+        return SavedRoutes.build(tripName(), r, r.energy(model), p, batteryKwh(), null)
     }
 
     fun saveTrip(asPlanned: Boolean = true, keep: Boolean = true): Boolean {
@@ -538,8 +534,8 @@ class Planner(
             .put("planStays", JSONArray().apply { planStays.forEach { put(it) } })
             .put("depart", departMillis()).put("startPct", startPct ?: -1).put("minPct", minPct).put("targetPct", targetPct)
             .put("ferries", JSONArray().apply { ferryInfo.forEach { put(JSONObject().put("i", it.ferry.idx).put("w", it.waitMin).put("d", it.departMs ?: -1L)) } }))
-        if (!keep) { lastBuilt = SavedRoutes.build(name, r, r.energy(model.factor), p, batteryKwh(), setup); return true }
-        SavedRoutes.add(app, SavedRoutes.build(name, r, r.energy(model.factor), p, batteryKwh(), setup))
+        if (!keep) { lastBuilt = SavedRoutes.build(name, r, r.energy(model), p, batteryKwh(), setup); return true }
+        SavedRoutes.add(app, SavedRoutes.build(name, r, r.energy(model), p, batteryKwh(), setup))
         savedTrips = SavedRoutes.all(app)
         return true
     }

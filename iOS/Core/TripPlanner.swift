@@ -77,10 +77,17 @@ final class RouteData: @unchecked Sendable {
         RouteData(Array(lat[from...to]), Array(lon[from...to]), Array(km[from...to]), Array(min[from...to]), Array(speed[from...to]))
     }
 
-    /** Energy used up to each point (kWh) for a car with this consumption factor. */
-    func energy(_ factor: Double) -> [Double] {
+    /// Energy used up to each point (kWh) for this car; `scale` for a car that uses more or less than expected.
+    func energy(_ m: Consumption.Model, scale: Double = 1.0) -> [Double] { energy(m.factor * scale, own: m.own) }
+
+    /// Energy used up to each point (kWh) for a car with this consumption factor. When the factor comes from the owner's
+    /// latest driving (`own`), the cold of these weeks is already in it: only what is colder or warmer on the way than
+    /// where the drive starts is then added.
+    func energy(_ factor: Double, own: Bool = false) -> [Double] {
         var e = [Double](repeating: 0, count: size)
         let c = conditions
+        var usual = 1.0
+        if own, let c = c, size > 1, let moving = (1..<size).first(where: { km[$0] > km[$0 - 1] }) { usual = c.tempMul[moving] }
         // On a ferry the car is parked: no driving energy.
         var onBoat = [Bool](repeating: false, count: size)
         for f in ferries where f.endIdx > f.idx {
@@ -93,7 +100,7 @@ final class RouteData: @unchecked Sendable {
             let base = (km[i] - km[i - 1]) * Consumption.shape(speed[i]) / 100.0 * factor
             // Cold (or heat) scales the use; hills and wind add or take off. A steep downhill can give energy back (regeneration).
             let seg: Double
-            if let c = c { seg = base * c.tempMul[i] + c.extraKwh[i] } else { seg = base }
+            if let c = c { seg = base * c.tempMul[i] / usual + c.extraKwh[i] } else { seg = base }
             e[i] = e[i - 1] + seg
         }
         return e
@@ -182,15 +189,17 @@ enum Geo {
     }
 }
 
-/** How much the car uses at different speeds, tuned with the car's own longest trips. */
+/** How much the car uses at different speeds, tuned with the car's own trips. */
 enum Consumption {
     struct TripSample { var km: Double; var kwh: Double; var speedKmh: Double }
 
     /// - factor: this car against the reference curve
     /// - trips: how many of the car's trips it is built on (0 = none)
+    /// - own: built on the same trips as the range "Your driving" (see `RealRange`)
     struct Model: Equatable {
         var factor: Double
         var trips: Int
+        var own = false
         func at(_ speedKmh: Double) -> Double { Consumption.shape(speedKmh) * factor }
     }
 
@@ -198,6 +207,30 @@ enum Consumption {
     static func shape(_ speedKmh: Double) -> Double {
         let v = Swift.min(Swift.max(speedKmh, 15.0), 150.0)
         return 9.0 + 0.00105 * v * v + 150.0 / v
+    }
+
+    /// The battery use to expect from this car: the owner's own driving, from the same trips as the range "Your driving",
+    /// so the level shown at a stop and that range say the same. With too little of it, or for a hybrid: `fit`.
+    static func of(_ trips: [Trip], energyType: String?, batteryKwh: Double, now: Int64 = nowMillis()) -> Model {
+        if energyType == "Electric" {
+            let used = RealRange.used(trips, now: now)
+            if RealRange.per100(used) != nil {
+                var actual = 0.0
+                var predicted = 0.0
+                for t in used {
+                    var v = 50.0
+                    if let avg = t.avgSpeedKmh, avg > 0 { v = avg } else if let s = t.durationSec, s > 0 { v = t.distanceKm / (s / 3600.0) }
+                    actual += t.kwh ?? 0
+                    predicted += t.distanceKm * shape(v * 1.1) / 100.0
+                }
+                return Model(factor: Swift.min(Swift.max(actual / predicted, 0.5), 2.5), trips: used.count, own: true)
+            }
+        }
+        let samples: [TripSample] = trips.compactMap { t in
+            guard let v = t.avgSpeedKmh, let used = t.kwh ?? t.avgKwhPer100.map({ $0 * t.distanceKm / 100 }) else { return nil }
+            return TripSample(km: t.distanceKm, kwh: used, speedKmh: v)
+        }
+        return fit(samples, batteryKwh)
     }
 
     static func fit(_ samples: [TripSample], _ batteryKwh: Double) -> Model {

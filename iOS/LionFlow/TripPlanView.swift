@@ -1385,7 +1385,8 @@ private struct AboutPlan: View {
     private var lines: [String] {
         var out: [String] = []
         if p.autoPicked && p.altIndex != 0 && p.alts.count > 1 { out.append("Switched to the route with the fewest charging stops and the least driving.") }
-        out.append(p.model.trips > 0 ? "Battery use is worked out from your \(p.model.trips) longest trips (\(Fmt.fixed(p.model.at(90.0), 1)) kWh/100 km at 90 km/h)."
+        out.append(p.model.own ? "Battery use is worked out from your own driving, \(p.model.trips) trips (\(Fmt.fixed(p.model.at(90.0), 1)) kWh/100 km at 90 km/h)."
+                   : p.model.trips > 0 ? "Battery use is worked out from your \(p.model.trips) longest trips (\(Fmt.fixed(p.model.at(90.0), 1)) kWh/100 km at 90 km/h)."
             : "Battery use is a typical figure until LionFlow has your trips.")
         out += conditionLines()
         out.append(p.userKw > 0 ? "Charging time uses the top speed you set (\(p.userKw) kW)."

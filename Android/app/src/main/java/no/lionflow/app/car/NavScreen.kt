@@ -181,8 +181,10 @@ internal class NavScreen(ctx: CarContext, ui: CarUi, private val live: Boolean =
         val st = CarHub.status.value ?: return null; val now = CarHub.live.value
         val fuel = st.energyType == "Fuel"
         val pct = (if (fuel) st.fuelPct ?: st.batteryPct else now.pct ?: st.batteryPct) ?: return null
-        val range = if (fuel) st.fuelRangeKm ?: st.rangeKm else now.rangeKm ?: st.rangeKm
-        return pct to "${pct.roundToInt()} %" + (range?.let { " · " + fmtDistance(it, CarHub.app(carContext).settings.value) } ?: "")
+        // The range from the owner's own driving; the car's own only when there is too little of that.
+        val own = if (fuel) null else no.lionflow.app.model.RealRange.estimate(CarHub.trips.value.orEmpty(), pct, st.energyType, no.lionflow.app.model.ChargePower.usableKwh(st))?.km
+        val range = own ?: if (fuel) st.fuelRangeKm ?: st.rangeKm else now.rangeKm ?: st.rangeKm
+        return pct to "${pct.roundToInt()} %" + (range?.let { (if (own != null) " · ≈ " else " · ") + fmtDistance(it, CarHub.app(carContext).settings.value) } ?: "")
     }
 
     override fun cards(t: NavigationTemplate.Builder) {
